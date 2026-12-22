@@ -1,0 +1,27 @@
+[package]
+name = "dashhands"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+regex-lite = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ab_glyph = "0.2"
+adb = { path = "../adb" }
+aws-lc-rs = "1"
+base64 = "0.22"
+hands = { path = "../hands" }
+jni = "0.21"
+miniz_oxide = "0.8"
+memmap2 = "0.9"
+rand = "0.10"
+skydive = { path = "../skydive" }
+
+[build-dependencies]
+hands = { path = "../hands" }
+miniz_oxide = "0.8"

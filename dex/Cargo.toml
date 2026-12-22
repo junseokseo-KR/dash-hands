@@ -1,0 +1,8 @@
+[package]
+name = "dex"
+version = "0.1.0"
+edition = "2024"
+description = "Writes the few Android classes the system must find by name. Every method is native."
+
+[dependencies]
+sha1 = "0.10"

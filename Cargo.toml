@@ -1,0 +1,23 @@
+[workspace]
+members = ["adb", "app", "dex", "hands", "skydive", "xtask"]
+default-members = ["xtask"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
+
+# For trying things on a phone. Builds in seconds, a little larger and slower.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+# The pictures of Hands are drawn while building.
+[profile.release.build-override]
+opt-level = 3
+[profile.quick.build-override]
+opt-level = 3

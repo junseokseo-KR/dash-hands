@@ -1,0 +1,32 @@
+Windows by region:
+{name=RoundedCornerMaskHandler,region=CarRegionId{regionId=9
+{name=TemplateNavigationService,region=CarRegionId{regionId=2131428743
+{name=com.google.android.projection.gearhead:GhFacetBar,region=CarRegionId{regionId=2131429092
+{name=com.google.android.projection.gearhead:Dashboard,region=CarRegionId{regionId=2131427885
+Focusable windows: (com.google.android.projection.gearhead:GhFacetBar, Rect(0, 0 - 96, 720)) (com.google.android.projection.gearhead:Dashboard, Rect(860, 0 - 1280, 720)) (TemplateNavigationService, Rect(96, 0 - 860, 720))
+Region: CarRegionId{regionId=1 x}
+  Config: {width=1184, height=720, leftMargin=96, topMargin=0}
+Region: CarRegionId{regionId=0 x}
+  Config: {width=860, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=2131427760 x}
+  Config: {width=1184, height=720, leftMargin=96, topMargin=0}
+Region: CarRegionId{regionId=2131428745 x}
+  Config: {width=764, height=720, leftMargin=96, topMargin=0}
+Region: CarRegionId{regionId=2131428359 x}
+  Config: {width=1280, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=2131428743 x}
+  Config: {width=1280, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=2131428383 x}
+  Config: {width=860, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=8 x}
+  Config: {width=860, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=2131427445 x}
+  Config: {width=764, height=720, leftMargin=96, topMargin=0}
+Region: CarRegionId{regionId=7 x}
+  Config: {width=404, height=720, leftMargin=96, topMargin=0}
+Region: CarRegionId{regionId=5 x}
+  Config: {width=96, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=4 x}
+  Config: {width=1280, height=720, leftMargin=0, topMargin=0}
+Region: CarRegionId{regionId=3 x}
+  Config: {width=1280, height=720, leftMargin=0, topMargin=0}

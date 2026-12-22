@@ -43,8 +43,25 @@ Hands는 스마트폰에서 Android Auto 화면을 읽고 사용자의 지시에
 
 ## 구현 구성
 
-로컬 프로젝트는 Rust 기반입니다. `app`은 Android 앱과 차량 제어, `adb`는 무선 페어링, `skydive`는 AI 세션, `hands`는 캐릭터 렌더링, `dex`와 `xtask`는 APK 빌드를 담당합니다. Android Auto 내부 화면 구조가 변경되면 화면 인식과 조작이 영향을 받을 수 있습니다.
+이 저장소는 Rust 워크스페이스입니다. `app`은 Android 앱과 차량 제어, `adb`는 무선 페어링, `skydive`는 AI 세션, `hands`는 캐릭터 렌더링, `dex`와 `xtask`는 APK 빌드를 담당합니다. Android Auto 내부 화면 구조가 변경되면 화면 인식과 조작이 영향을 받을 수 있습니다.
 
-첫 커밋에는 진행 상황을 담은 README만 포함했습니다. 소스 코드와 APK는 포함하지 않았습니다.
+## 권한 처리 분석 시작점
+
+1. [app/src/setup.rs](app/src/setup.rs)에서 기존 권한 프로세스에 다시 연결하거나 [adb](adb/src/lib.rs)를 통해 새 프로세스를 시작합니다.
+2. [app/src/door.rs](app/src/door.rs)에서 호출자를 확인하고 [app/src/link.rs](app/src/link.rs)에서 앱과 프로세스 간 통신을 처리합니다.
+3. [app/src/layout.rs](app/src/layout.rs)에서 Android Auto 화면 구성을 읽고 [app/src/shell/car.rs](app/src/shell/car.rs)에서 화면 합성과 터치 입력을 처리합니다.
+4. [app/src/shell/mod.rs](app/src/shell/mod.rs)에서 음성·문자 요청을 [AI 세션](skydive/src/session.rs)으로 전달합니다. [포인터 처리](skydive/src/pointer.rs)는 AI의 동작 명령을 기기 입력으로 변환합니다.
+
+## 빌드와 테스트
+
+Windows 기준으로 Rust, JDK, Android SDK 및 NDK, Android SDK Build Tools, 로컬 Android 디버그 서명 키가 필요합니다. SDK 경로는 ANDROID_HOME 또는 사용자별 기본 Android SDK 경로를 사용합니다. 빌드 스크립트는 사용자 홈의 .android/debug.keystore를 참조합니다.
+
+```powershell
+rustup target add aarch64-linux-android
+cargo test --workspace --locked
+cargo x apk
+```
+
+APK는 `target/apk/dashhands.apk`에 생성됩니다. 빌드 결과물, 개인 서명 키, 로그인 정보, 별도 실험용 앱 및 디자인 시안은 이 소스 배포에 포함하지 않았습니다.
 
 Hands는 OpenAI와 제휴 관계가 없는 독립 프로젝트입니다. Skydive 통신 구현에는 [Joyride](https://github.com/fundotinc/joyride)를 참고했습니다.
