@@ -99,8 +99,19 @@ impl Pocket {
                     .as_nanos()
             );
             let mut op = "dictate";
+            let mut link = setup::dictation_link();
             while !c.cancelled.load(Relaxed) {
-                let mut v=setup::ask(json!({"do":op,"id":id,"contextId":context_id})).unwrap_or_else(||json!({"phase":"error","error":"Hands 앱에서 권한 프로세스를 연결해 주세요."}));
+                let query = json!({"do":op,"id":id,"contextId":context_id,"reuse":link.is_some()});
+                let reply = match &mut link {
+                    Some(socket) => socket.request(&query).ok(),
+                    None => setup::ask(query),
+                };
+                // Older helpers close after one response. Only a read-only
+                // poll is safe to retry. Never replay a start or a command.
+                let mut v = reply.or_else(|| {
+                    link = None;
+                    (op == "dictation").then(|| setup::ask(json!({"do":op,"id":id}))).flatten()
+                }).unwrap_or_else(||json!({"phase":"error","error":"Hands 앱에서 권한 프로세스를 연결해 주세요."}));
                 if v["phase"] == "error"
                     && setup::ask(json!({"do":"status"})).is_some_and(|s| s["busy"] == true)
                 {
@@ -110,12 +121,20 @@ impl Pocket {
                 let preparing = v["phase"] == "preparing";
                 *c.reply.lock().unwrap() = v;
                 if !active {
+                    link = None;
                     break;
                 }
                 op = "dictation";
                 thread::sleep(Duration::from_millis(if preparing { 30 } else { 75 }));
             }
-            setup::ask(json!({"do":"cancel_dictation","id":id}));
+            let cancel = json!({"do":"cancel_dictation","id":id});
+            if link
+                .as_mut()
+                .and_then(|socket| socket.request(&cancel).ok())
+                .is_none()
+            {
+                setup::ask(cancel);
+            }
         });
     }
 }

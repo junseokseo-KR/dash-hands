@@ -32,6 +32,11 @@ pub fn ask(question: Value) -> Option<Value> {
     link::ask(port, &secret, &question).ok()
 }
 
+pub fn dictation_link() -> Option<link::Connection> {
+    let (port, secret) = (*LINK.lock().unwrap())?;
+    link::Connection::connect(port, secret).ok()
+}
+
 /// A new command line for the shell process. It answers once that process stands on its own: hanging up
 /// earlier would take it down too. Its number works once, and only for the shell user.
 fn command(env: &mut JNIEnv, context: &JObject) -> Result<String> {

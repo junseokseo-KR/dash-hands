@@ -892,7 +892,18 @@ fn serve(nonce: &str) -> std::result::Result<(), String> {
     if let Some(task) = option_env!("DASHHANDS_TRIAL").filter(|t| t.len() > 1) { begin(task.into()) }
     thread::spawn(buttons);
     listener::start();
-    for stream in server.incoming().flatten() { thread::spawn(move || if let Err(e) = link::answer(stream, &secret, answer) { crate::log(&format!("link: {e}")) }); }
+    // Each worker accepts directly from the same kernel queue. A live
+    // dictation occupies one worker, leaving others for controls and status.
+    let server = Arc::new(server);
+    let serve_rpc = move || {
+        for stream in server.incoming().flatten() {
+            if let Err(e) = link::answer(stream, &secret, answer) {
+                crate::log(&format!("link: {e}"));
+            }
+        }
+    };
+    for _ in 0..3 { thread::spawn(serve_rpc.clone()); }
+    serve_rpc();
     Ok(())
 }
 
@@ -983,6 +994,7 @@ extern "system" fn Java_dev_dashhands_Shell_main(mut env: JNIEnv, _: JClass, arg
     if ready.is_none() { std::process::exit(1) }
     if args.first().is_some_and(|a| a == "mic-check") { check_mic() }
     else if args.first().is_some_and(|a| a == "caption-check") { spotter::caption_check() }
+    else if args.first().is_some_and(|a| a == "pocket-check") { dictation::check() }
     else if args.first().is_some_and(|a| a == "wake-check") {
         println!("car connected={}", car::probe().is_some());
         spotter::check()

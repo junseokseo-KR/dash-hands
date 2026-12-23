@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use state::Phase;
 pub(super) use state::Slot;
 use std::{
+    sync::{OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -45,8 +46,13 @@ pub(super) fn answer(op: &str, id: &str) -> Value {
         reply(slot.poll(id))
     });
     if start {
-        let id = id.to_owned();
-        thread::spawn(move || worker(&id));
+        static JOBS: OnceLock<mpsc::Sender<String>> = OnceLock::new();
+        let jobs = JOBS.get_or_init(|| {
+            let (tx, rx) = mpsc::channel();
+            thread::spawn(move || run_jobs(rx));
+            tx
+        });
+        let _ = jobs.send(id.to_owned());
     }
     response
 }
@@ -55,7 +61,93 @@ fn active(id: &str) -> bool {
     hub(|h| h.dictation.owns(id) && h.dictation.active())
 }
 
-fn worker(id: &str) {
+/// On-device smoke test. Uses silence and an isolated loopback echo server,
+/// never the microphone, the live helper or an AI session.
+pub(super) fn check() {
+    use crate::link;
+    use std::net::TcpListener;
+    let mut cache = None;
+    for i in 0..4 {
+        let start = Instant::now();
+        let mut model = Recognizer::resume(&mut cache).expect("load model");
+        let elapsed = start.elapsed();
+        assert!(model.preview().is_empty());
+        for _ in 0..20 {
+            assert!(model.feed(&[0; BLOCK]).unwrap().is_none());
+        }
+        cache = Some(model.park());
+        println!("model {i} ready in {} us", elapsed.as_micros());
+    }
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let key = rand::random::<link::Secret>();
+    let echo = thread::spawn(move || {
+        for _ in 0..2 {
+            let (socket, _) = server.accept().unwrap();
+            link::answer(socket, &key, |q| {
+                let phase = match q["do"].as_str().unwrap() {
+                    "dictate" => "preparing",
+                    "cancel_dictation" => "cancelled",
+                    _ if q["n"] == 100 => "done",
+                    _ => "listening",
+                };
+                json!({"phase": phase, "n":q["n"]})
+            })
+            .unwrap();
+        }
+    });
+    for cancel in [true, false] {
+        let mut client = link::Connection::connect(port, key).unwrap();
+        let mut call = |op, n| {
+            client
+                .request(&json!({"do":op,"n":n,"reuse":true}))
+                .unwrap()
+        };
+        assert_eq!(call("dictate", 0)["phase"], "preparing");
+        if cancel {
+            assert_eq!(call("cancel_dictation", 1)["phase"], "cancelled");
+        } else {
+            for n in 1..=100 {
+                let reply = call("dictation", n);
+                assert_eq!(reply["n"], n);
+                assert_eq!(reply["phase"], if n == 100 { "done" } else { "listening" });
+            }
+        }
+    }
+    echo.join().unwrap();
+    println!("pocket-check ok: 103 requests, 2 connections, cancel and done");
+}
+
+// Keep the native recognizer on its owning thread. A new job wakes the
+// worker immediately, even while the previous result awaits cancellation.
+fn run_jobs(rx: mpsc::Receiver<String>) {
+    let mut cache = None;
+    let mut next = rx.recv().ok();
+    while let Some(id) = next.take() {
+        worker(&id, &mut cache);
+        let idle = Instant::now();
+        while hub(|h| {
+            h.dictation.expire();
+            h.dictation.owns(&id)
+        }) {
+            if let Ok(job) = rx.recv_timeout(Duration::from_millis(200)) {
+                next = Some(job);
+                break;
+            }
+        }
+        if next.is_none() && cache.is_some() {
+            next = rx
+                .recv_timeout(Duration::from_secs(45).saturating_sub(idle.elapsed()))
+                .ok();
+        }
+        if next.is_none() {
+            cache = None;
+            next = rx.recv().ok();
+        }
+    }
+}
+
+fn worker(id: &str, cache: &mut Option<Recognizer>) {
     if !active(id) {
         return;
     }
@@ -76,7 +168,7 @@ fn worker(id: &str) {
                     }
                 }
             });
-            let result = listen(id);
+            let result = listen(id, cache);
             if active(id) && !car::phone::unlocked() {
                 hub(|h| h.dictation.cancel(id));
             } else {
@@ -84,13 +176,6 @@ fn worker(id: &str) {
             }
             guard.thread().unpark();
         });
-    }
-    // Discard abandoned text even when the widget disappears without cancelling.
-    while hub(|h| {
-        h.dictation.expire();
-        h.dictation.owns(id)
-    }) {
-        thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -134,8 +219,8 @@ fn start_mic(
         match ready.try_recv() {
             Ok(()) => return Ok((mic, early)),
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(Phase::Cancelled),
-            // Bound buffering to two seconds. Never submit a truncated command.
-            Err(_) if early.len() >= 100 => {
+            // 200 x 20 ms covers slow cold starts. Never submit truncated speech.
+            Err(_) if early.len() >= 200 => {
                 return Err(Phase::Error(
                     "음성 인식 준비가 지연됐어요. 다시 말해 주세요.",
                 ));
@@ -146,31 +231,54 @@ fn start_mic(
     Err(Phase::Cancelled)
 }
 
-fn listen(id: &str) -> Phase {
+fn listen(id: &str, cache: &mut Option<Recognizer>) -> Phase {
     let _capture = CAPTURE.lock().unwrap();
     if !active(id) {
         return Phase::Cancelled;
     }
-    let (decoder, input) = thread::scope(|scope| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let audio = scope.spawn(move || start_mic(id, rx));
-        let decoder = Recognizer::new(false);
-        if decoder.is_some() {
-            let _ = tx.send(());
+    let (tx, rx) = mpsc::channel();
+    let (decoder, input) = if cache.is_some() {
+        // A new stream on a warm model takes less than a millisecond.
+        // No need to start another capture thread on this path.
+        let decoder = Recognizer::resume(cache);
+        if decoder.is_none() {
+            return Phase::Error("한국어 음성 인식을 준비하지 못했어요.");
         }
-        drop(tx);
-        (decoder, audio.join().unwrap())
-    });
+        let _ = tx.send(());
+        (decoder, start_mic(id, rx))
+    } else {
+        thread::scope(|scope| {
+            let audio = scope.spawn(move || start_mic(id, rx));
+            let decoder = Recognizer::resume(cache);
+            if decoder.is_some() {
+                let _ = tx.send(());
+            }
+            drop(tx);
+            (decoder, audio.join().unwrap())
+        })
+    };
     let Some(mut decoder) = decoder else {
         return Phase::Error("한국어 음성 인식을 준비하지 못했어요.");
     };
     if !active(id) {
+        *cache = Some(decoder.park());
         return Phase::Cancelled;
     }
     let (mic, early) = match input {
         Ok(input) => input,
-        Err(error) => return error,
+        Err(error) => {
+            *cache = Some(decoder.park());
+            return error;
+        }
     };
+    let result = decode(id, &mut decoder, mic, early);
+    if !matches!(result, Phase::Error(_)) {
+        *cache = Some(decoder.park());
+    }
+    result
+}
+
+fn decode(id: &str, decoder: &mut Recognizer, mic: Mic, early: Vec<[i16; BLOCK]>) -> Phase {
     let mut buffered = early.into_iter();
     let mut meter = 0.0f32;
     let mut preview = String::new();

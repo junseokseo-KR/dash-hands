@@ -17,7 +17,9 @@ type Close = unsafe extern "C" fn(Ptr);
 type SpeechOpen =
     unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, *const c_char, f32) -> Ptr;
 type SpeechFeed = unsafe extern "C" fn(Ptr, *const i16, *mut u8, i32) -> i32;
+type SpeechStream = unsafe extern "C" fn(Ptr, i32) -> i32;
 struct Api {
+    speech_stream: SpeechStream,
     preview: Preview,
     speech_open: SpeechOpen,
     speech_feed: SpeechFeed,
@@ -78,13 +80,15 @@ fn load() -> Option<Api> {
         let sf = dlsym(handle, c"speech_feed".as_ptr());
         let sc = dlsym(handle, c"speech_close".as_ptr());
         let preview = dlsym(handle, c"speech_preview".as_ptr());
-        if [open, feed, close, so, sf, sc, preview]
+        let stream = dlsym(handle, c"speech_stream".as_ptr());
+        if [open, feed, close, so, sf, sc, preview, stream]
             .iter()
             .any(|p| p.is_null())
         {
             return None;
         }
         Some(Api {
+            speech_stream: std::mem::transmute::<Ptr, SpeechStream>(stream),
             preview: std::mem::transmute::<Ptr, Preview>(preview),
             speech_open: std::mem::transmute::<Ptr, SpeechOpen>(so),
             speech_feed: std::mem::transmute::<Ptr, SpeechFeed>(sf),
@@ -130,6 +134,22 @@ pub struct Recognizer {
     handle: Ptr,
 }
 impl Recognizer {
+    pub fn resume(cache: &mut Option<Self>) -> Option<Self> {
+        if let Some(model) = cache.take()
+            && unsafe { (model.api.speech_stream)(model.handle, 1) } != 0
+        {
+            return Some(model);
+        }
+        Self::new(false)
+    }
+
+    pub fn park(self) -> Self {
+        unsafe {
+            (self.api.speech_stream)(self.handle, 0);
+        }
+        self
+    }
+
     pub fn preview(&self) -> String {
         let mut buf = [0u8; 1024];
         let n = unsafe { (self.api.preview)(self.handle, buf.as_mut_ptr(), buf.len() as i32) };

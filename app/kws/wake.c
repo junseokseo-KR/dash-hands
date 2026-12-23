@@ -8,6 +8,14 @@ typedef struct {
     const SherpaOnnxOnlineStream *stream;
 } Speech;
 
+// Keep only the read-only model between requests. Destroy all utterance state
+// even on cancellation, before the worker goes idle.
+int speech_stream(Speech *s, int active) {
+    if (s->stream) SherpaOnnxDestroyOnlineStream(s->stream);
+    s->stream = active ? SherpaOnnxCreateOnlineStream(s->model) : NULL;
+    return !active || s->stream != NULL;
+}
+
 void speech_close(Speech *s) {
     if (!s) return;
     if (s->stream) SherpaOnnxDestroyOnlineStream(s->stream);

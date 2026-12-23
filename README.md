@@ -173,7 +173,9 @@ Wake-word detection still requires the corresponding screen's opt-in setting. Th
 
 Use **홈 화면에 핸즈 위젯 추가** to pin the 2 × 1 widget. The launcher may preserve the dimensions of an older widget. Unlock the phone, connect the Hands helper and sign in before issuing a command.
 
-Tap the widget for local Korean dictation. Wait for **마이크 준비 중…** (Preparing microphone) to change to **듣고 있어요** (Listening). Hands opens the microphone while loading the recognizer and buffers up to two seconds of initial audio in memory. The bars respond to microphone input and live captions update as you speak. Hands automatically submits the final transcript without asking you to review it. Partial captions and typed drafts are excluded from voice commands. Tap the keyboard before recognition finishes to stop listening and type instead. Tap Hands to dismiss the panel.
+Tap the widget for local Korean dictation. Wait for **마이크 준비 중…** (Preparing microphone) to change to **듣고 있어요** (Listening). Hands opens the microphone while loading the recognizer and buffers up to four seconds of initial audio in memory. The bars respond to microphone input and live captions update as you speak. Hands automatically submits the final transcript without asking you to review it. Partial captions and typed drafts are excluded from voice commands. Tap the keyboard before recognition finishes to stop listening and type instead. Tap Hands to dismiss the panel.
+
+Pocket keeps the Korean recognition model in memory for 45 seconds of inactivity. Each request gets a fresh recognition stream. During dictation, the widget reuses a local connection for status updates. Each exchange still uses a fresh challenge. Four helper threads serve requests across connections.
 
 For typed commands, tap **실행** to submit. Both input methods send the command and frames of the selected screen to the signed-in AI service. Close sensitive content before starting dictation or submitting text. Reopen the widget to stop an active session.
 
