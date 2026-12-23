@@ -3,7 +3,7 @@
 
 use crate::session::Outcome;
 use serde_json::Value;
-use std::{thread::sleep, time::{Duration, Instant}};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Touch { Down, Move, Up, Cancel }
@@ -24,6 +24,21 @@ pub trait Device {
 
 const HOLD: Duration = Duration::from_secs(10);
 const DOUBLE: Duration = Duration::from_millis(220);
+const MOVE_INTERVAL: Duration = Duration::from_millis(14);
+const STEPS: u32 = 14;
+
+enum Gesture {
+    Click { duration: Duration, remember: bool },
+    Scroll { from: (f32, f32), by: (f32, f32), step: u32 },
+}
+
+/// Talk keeps the same command at the front of its queue until the finger lifts.
+struct Pending {
+    stamp: u64,
+    started: Instant,
+    point: (f32, f32),
+    gesture: Gesture,
+}
 
 pub struct Pointer {
     size: (i64, i64),
@@ -32,28 +47,84 @@ pub struct Pointer {
     oldest: Option<u64>,
     drag: Option<(u64, Instant)>,
     tap: Option<(u64, Instant)>,
+    pending: Option<Pending>,
 }
 
 impl Pointer {
-    pub fn new(width: i64, height: i64) -> Pointer { Pointer { size: (width, height), at: None, oldest: None, drag: None, tap: None } }
+    pub fn new(width: i64, height: i64) -> Pointer { Pointer { size: (width, height), at: None, oldest: None, drag: None, tap: None, pending: None } }
 
     /// A picture taken after the last action has gone out.
-    pub fn seen(&mut self, stamp: u64) { self.oldest.get_or_insert(stamp); }
+    pub fn seen(&mut self, stamp: u64) { if self.pending.is_none() { self.oldest.get_or_insert(stamp); } }
     pub fn blind(&self) -> bool { self.oldest.is_none() }
 
     /// The screen has changed by itself, or a person has taken over.
     pub fn interrupt(&mut self, device: &mut dyn Device) {
+        if let Some(Pending { point: (x, y), .. }) = self.pending.take() { device.touch(Touch::Cancel, x, y); }
         if self.drag.take().is_some() { let (x, y) = self.place(); device.touch(Touch::Cancel, x, y); }
         (self.at, self.oldest, self.tap) = (None, None, None);
     }
 
     /// Call regularly, so that a forgotten finger is lifted.
-    pub fn tick(&mut self, device: &mut dyn Device) { if self.drag.is_some_and(|(_, at)| at.elapsed() > HOLD) { self.interrupt(device) } }
+    pub fn tick(&mut self, device: &mut dyn Device) {
+        if self.drag.is_some_and(|(_, at)| at.elapsed() > HOLD) || self.pending.as_ref().is_some_and(|p| p.started.elapsed() > HOLD) {
+            self.interrupt(device)
+        }
+    }
+
+    fn start(&mut self, stamp: u64, point: (f32, f32), gesture: Gesture, device: &mut dyn Device) -> Outcome {
+        self.oldest = None;
+        let delay = match gesture { Gesture::Click { duration, .. } => duration, Gesture::Scroll { .. } => MOVE_INTERVAL };
+        if !device.touch(Touch::Down, point.0, point.1) {
+            device.touch(Touch::Cancel, point.0, point.1);
+            return Outcome::Skipped
+        }
+        self.pending = Some(Pending { stamp, started: Instant::now(), point, gesture });
+        Outcome::Later(delay)
+    }
+
+    fn advance(&mut self, now: Instant, device: &mut dyn Device) -> Outcome {
+        let p = self.pending.as_mut().unwrap();
+        let elapsed = now.duration_since(p.started);
+        let remember = match &mut p.gesture {
+            Gesture::Click { duration, remember } => {
+                if elapsed < *duration { return Outcome::Later(*duration - elapsed) }
+                *remember
+            }
+            Gesture::Scroll { from, by, step } => {
+                // When UDP processing runs late, move to the current point instead
+                // of queuing a burst of obsolete moves or stretching the gesture.
+                let due = (elapsed.as_millis() / MOVE_INTERVAL.as_millis()).min(STEPS as u128) as u32;
+                if due > *step {
+                    *step = due;
+                    let fraction = due as f32 / STEPS as f32;
+                    p.point = (from.0 + by.0 * fraction, from.1 + by.1 * fraction);
+                    if !device.touch(Touch::Move, p.point.0, p.point.1) {
+                        self.interrupt(device);
+                        return Outcome::Skipped
+                    }
+                }
+                if due < STEPS { return Outcome::Later(MOVE_INTERVAL * (due + 1) - elapsed) }
+                false
+            }
+        };
+        let Pending { stamp, point: (x, y), .. } = self.pending.take().unwrap();
+        if !device.touch(Touch::Up, x, y) { return Outcome::Skipped }
+        if remember { self.tap = Some((stamp, Instant::now())) }
+        Outcome::Done
+    }
 
     fn place(&self) -> (f32, f32) { self.at.map_or((0., 0.), |(x, y)| (x as f32, y as f32)) }
 
     pub fn act(&mut self, command: &Value, stamp: Option<u64>, device: &mut dyn Device) -> Outcome {
         let kind = command["type"].as_str().unwrap_or("");
+        if let Some(p) = &self.pending {
+            if stamp == Some(p.stamp) && matches!((&p.gesture, kind),
+                (Gesture::Click { .. }, "computer.click") | (Gesture::Scroll { .. }, "computer.scroll")) {
+                return self.advance(Instant::now(), device)
+            }
+            self.interrupt(device);
+            return Outcome::Skipped
+        }
         if kind == "computer.sleep" {
             return match command["ms"].as_u64() { Some(ms) if ms < HOLD.as_millis() as u64 => Outcome::Wait(Duration::from_millis(ms)), _ => Outcome::Invalid };
         }
@@ -79,13 +150,8 @@ impl Pointer {
             }
             "computer.click" => {
                 let (Some(_), Some(button @ ("left" | "right"))) = (self.at, command["button"].as_str()) else { return Outcome::Invalid };
-                let (x, y) = self.place();
-                let down = device.touch(Touch::Down, x, y);
-                sleep(Duration::from_millis(if button == "right" { 600 } else { 45 }));
-                let up = device.touch(Touch::Up, x, y);
-                self.oldest = None;
-                if button == "left" && !second { self.tap = Some((stamp, Instant::now())) }
-                ok(down && up)
+                let duration = Duration::from_millis(if button == "right" { 600 } else { 45 });
+                self.start(stamp, self.place(), Gesture::Click { duration, remember: button == "left" && !second }, device)
             }
             "computer.drag" => {
                 if self.at.is_none() || command["button"] != "left" || !command["x"].is_null() { return Outcome::Invalid }
@@ -109,13 +175,7 @@ impl Pointer {
                 // The whole swipe has to stay on the screen.
                 let start = |p: i64, d: i64, size: i64| p.min(size - 1 - d).max(-d).max(0) as f32;
                 let (x, y) = (start(x, dx, w), start(y, dy, h));
-                let down = device.touch(Touch::Down, x, y);
-                for i in 1..=14 {
-                    sleep(Duration::from_millis(14));
-                    device.touch(Touch::Move, x + (dx * i) as f32 / 14., y + (dy * i) as f32 / 14.);
-                }
-                self.oldest = None;
-                ok(device.touch(Touch::Up, x + dx as f32, y + dy as f32) && down)
+                self.start(stamp, (x, y), Gesture::Scroll { from: (x, y), by: (dx as f32, dy as f32), step: 0 }, device)
             }
             "computer.hotkey" if command["name"] == "spotlight" => { self.oldest = None; ok(device.home()) }
             "computer.press" | "computer.hotkey" => {
@@ -158,10 +218,18 @@ mod tests {
         log.late = true;
         assert!(matches!(p.act(&click(), Some(10), &mut log), Outcome::Later(_)));
         log.late = false;
-        assert_eq!(p.act(&click(), Some(10), &mut log), Outcome::Done);
+        let delay = Duration::from_millis(45);
+        assert_eq!(p.act(&click(), Some(10), &mut log), Outcome::Later(delay));
+        assert_eq!(log.did, ["Down 5,6"]);
+        let started = p.pending.as_ref().unwrap().started;
+        p.seen(11);
+        assert!(p.blind());
+        assert_eq!(p.advance(started + delay, &mut log), Outcome::Done);
         assert_eq!(log.did, ["Down 5,6", "Up 5,6"]);
         // Right away it is a double tap, but never a third one.
-        assert_eq!(p.act(&click(), Some(10), &mut log), Outcome::Done);
+        assert_eq!(p.act(&click(), Some(10), &mut log), Outcome::Later(delay));
+        let started = p.pending.as_ref().unwrap().started;
+        assert_eq!(p.advance(started + delay, &mut log), Outcome::Done);
         assert_eq!(p.act(&click(), Some(10), &mut log), Outcome::Skipped);
         p.seen(20);
         assert_eq!(p.act(&to(9, 9), Some(19), &mut log), Outcome::Skipped);
@@ -185,7 +253,33 @@ mod tests {
         let (mut p, mut log) = (Pointer::new(800, 480), Log::default());
         p.seen(1);
         p.act(&to(400, 470), Some(1), &mut log);
-        assert_eq!(p.act(&json!({"type": "computer.scroll", "dx": 0, "dy": 5000}), Some(1), &mut log), Outcome::Done);
+        let scroll = json!({"type": "computer.scroll", "dx": 0, "dy": 5000});
+        assert_eq!(p.act(&scroll, Some(1), &mut log), Outcome::Later(MOVE_INTERVAL));
+        let started = p.pending.as_ref().unwrap().started;
+        assert_eq!(p.advance(started + MOVE_INTERVAL * 7, &mut log), Outcome::Later(MOVE_INTERVAL));
+        assert_eq!(log.did, ["Down 400,0", "Move 400,239.5"]);
+        assert_eq!(p.advance(started + MOVE_INTERVAL * STEPS, &mut log), Outcome::Done);
+        assert_eq!(log.did.len(), 4);
         assert_eq!((log.did[0].as_str(), log.did.last().unwrap().as_str()), ("Down 400,0", "Up 400,479"));
+    }
+    #[test] fn interrupt_does_not_replay_the_old_command() {
+        let (mut p, mut log) = (Pointer::new(800, 480), Log::default());
+        p.seen(1);
+        p.act(&to(10, 20), Some(1), &mut log);
+        let hold = json!({"type":"computer.click","button":"right"});
+        assert_eq!(p.act(&hold, Some(1), &mut log), Outcome::Later(Duration::from_millis(600)));
+        p.interrupt(&mut log);
+        p.seen(2);
+        assert_eq!(p.act(&hold, Some(1), &mut log), Outcome::Skipped);
+        assert_eq!(log.did, ["Down 10,20", "Cancel 10,20"]);
+    }
+    #[test] fn retry_lifts_without_repeating_down() {
+        let (mut p, mut log) = (Pointer::new(800, 480), Log::default());
+        p.seen(1);
+        p.act(&to(30, 40), Some(1), &mut log);
+        p.act(&click(), Some(1), &mut log);
+        p.pending.as_mut().unwrap().started -= Duration::from_millis(45);
+        assert_eq!(p.act(&click(), Some(1), &mut log), Outcome::Done);
+        assert_eq!(log.did, ["Down 30,40", "Up 30,40"]);
     }
 }

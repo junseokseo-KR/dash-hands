@@ -1,0 +1,12 @@
+Dash Hands offline wake word dependencies (arm64-v8a)
+Korean Zipformer tiny by kairess, Apache 2.0
+https://huggingface.co/kairess/ko-kws-zipformer-tiny/tree/c2430dd975019802a68077e0fc4dd0521ae193e9
+Original int8 encoder, decoder, joiner and tokens.txt with kws- filename prefix.
+sherpa-onnx v2.0.4 by k2-fsa, Apache 2.0, and ONNX Runtime by Microsoft, MIT
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
+android-aarch64-termux-shared.tar.bz2 SHA256 3f4332795bed6fccc0984fc19f715bf6858f0155d285148aa6a3158d6a0a6c31
+c-api.h and the lib/ copies of libsherpa-onnx-c-api.so and libonnxruntime.so.
+LLVM libc++ from official Android NDK r30 linux, sysroot/usr/lib/aarch64-linux-android/libc++_shared.so
+https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+Original SHA256 7466ed097631a564ed6bff0b47768caa76bf03270d2047b5a65c03f497b824df
+Debug symbols removed with llvm-strip --strip-unneeded. See LLVM.txt.

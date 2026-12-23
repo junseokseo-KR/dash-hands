@@ -1,0 +1,50 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>핸즈 터치 동작</title><style>
+body{margin:0;padding:28px;background:#0f1115;color:#f2f4f8;font-family:Pretendard,"Malgun Gothic",sans-serif}h1{font-size:26px;margin:0 0 4px}body>p{margin:0 0 20px;color:#9aa3b2}
+section{display:flex;gap:18px;align-items:center;background:#181a21;border-radius:20px;padding:16px 20px;margin-bottom:14px;width:max-content}canvas{display:block;border-radius:14px}
+.t{width:150px}h2{font-size:20px;margin:0 0 6px}.t p{margin:0;font-size:14px;line-height:1.5;color:#9aa3b2}figure{margin:0;text-align:center;font-size:13px;color:#9aa3b2}figcaption{margin-top:6px}
+</style><h1>핸즈 터치 동작 3가지</h1><p>왼쪽 큰 화면이 실제 움직임, 오른쪽은 순간별 모양입니다.</p><main></main><script>
+const F=`precision highp float;uniform vec2 R,m,t2,sz;uniform vec4 f;uniform vec3 e;uniform float rot;
+float cap(vec3 p,vec3 a,vec3 b,float r,float s){vec3 q=p-a,d=b-a;float h=clamp(dot(q,d)/max(dot(d,d),1e-4),0.,1.);return length(q-d*h)-mix(r,s,h);}
+float ell(vec3 p,vec3 r){float k=length(p/r),j=length(p/(r*r));return k*(k-1.)/max(j,1e-4);}
+float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*h*k/6.;}
+float map(vec3 p){float d=ell(p-vec3(.06,-.25,0.),vec3(.62*sz.x,.52*sz.y,.42));
+ vec2 u=normalize(t2-m);vec2 e2=t2-u*f.z*f.y*.2;
+ float g=sm(cap(p,vec3(-.24,-.08,0.),vec3(m,0.),.25,f.x),cap(p,vec3(m,0.),vec3(e2,0.),f.x,f.y*(1.-f.z*.04)),.1);
+ vec3 q=p-vec3(t2-u*f.z*f.y*.0,0.);q.xy=vec2(dot(q.xy,vec2(-u.y,u.x)),dot(q.xy,u));
+ g=sm(g,ell(q,vec3(f.y*(1.+f.z*.2),f.y*(1.-f.z*.14),f.y*(1.+f.z*.1))),.12);
+ return sm(d,g,.36);}
+vec4 shot(vec2 o){float c=cos(rot),s=sin(rot);o=vec2(c*o.x+s*o.y,-s*o.x+c*o.y);float t=1.3,d=1.;for(int i=0;i<60;i++){d=map(vec3(o,t));if(d<.002||t<-1.2)break;t-=d*.8;}
+ if(d>.012)return vec4(0.);vec3 p=vec3(o,t);vec2 h=vec2(.004,0);vec3 n=normalize(vec3(map(p+h.xyy)-map(p-h.xyy),map(p+h.yxy)-map(p-h.yxy),map(p+h.yyx)-map(p-h.yyx)));
+ vec2 w=vec2(c*n.x-s*n.y,s*n.x+c*n.y);float l=dot(vec3(w,n.z),normalize(vec3(-.45,.75,.65)))*.5+.5,fr=pow(1.-max(n.z,0.),2.2);
+ vec3 A=vec3(.85,1.,.35),D=vec3(.42,.72,.05),a=mix(D,A,smoothstep(.12,.88,l));a=mix(a,vec3(1.),.5*smoothstep(.86,1.02,l));a=mix(a,mix(D,vec3(1.),.4),fr*.5);
+ vec2 k=vec2(.08,-.17)+e.xy,r=vec2(.054,.086*e.z);float y=min(length((o-k+vec2(.16,0.))/r),length((o-k-vec2(.16,0.))/r));a=mix(vec3(.07,.07,.1),a,smoothstep(.93,1.07,y));return vec4(a,1.);}
+void main(){vec4 s=vec4(0);for(int i=0;i<2;i++)for(int j=0;j<2;j++)s+=shot((gl_FragCoord.xy+vec2(i,j)*.5-R*.5)/R.y*3.2);gl_FragColor=s*.25;}`;
+const N=480,cv=document.createElement('canvas');cv.width=cv.height=N;const g=cv.getContext('webgl',{alpha:true,preserveDrawingBuffer:true}),p=g.createProgram();
+for(const [t,s] of [[g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}'],[g.FRAGMENT_SHADER,F]]){const h=g.createShader(t);g.shaderSource(h,s);g.compileShader(h);if(!g.getShaderParameter(h,g.COMPILE_STATUS))document.body.append(g.getShaderInfoLog(h));g.attachShader(p,h)}
+g.linkProgram(p);g.useProgram(p);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
+const loc={},U=n=>loc[n]??=g.getUniformLocation(p,n);
+// Time runs 0..1. Contact begins at .44 and ends at .58.
+const K=(t,...k)=>{let i=0;while(i<k.length-2&&t>k[i+1][0])i++;const [a,x]=k[i],[b,y]=k[i+1];let u=Math.min(1,Math.max(0,(t-a)/(b-a)));u=u*u*(3-2*u);return x+(y-x)*u};
+const touch=[
+ t=>{const sq=K(t,[.42,0],[.47,1],[.56,.9],[.62,-.18],[.7,0]),len=K(t,[.1,0],[.3,-.2],[.42,.2],[.48,-.04],[.56,-.04],[.64,.1],[.74,0]);
+  return{m:[-.29,.38+len*.5],t:[-.34,.78+len],f:[.225-Math.max(0,len)*.12,.21,sq],s:[1+K(t,[.1,0],[.3,.07],[.42,-.06],[.48,.08],[.56,.08],[.66,-.03],[.76,0]),1-K(t,[.1,0],[.3,.08],[.42,-.08],[.48,.1],[.56,.1],[.66,-.04],[.76,0])],rot:.42+K(t,[.1,0],[.3,-.1],[.43,.06],[.6,.06],[.75,0]),h:K(t,[.08,.5],[.3,.78],[.43,0],[.58,0],[.72,.56],[.85,.5]),z:1,eye:[-.05,.05]}},
+ t=>{const b=K(t,[.08,0],[.28,-.28],[.44,1],[.58,1],[.74,0]),q=Math.max(0,b);
+  return{m:[-.29-.2*q,.4+.3*q+(b<0?.06:0)],t:[-.34-.56*q-(b<0?b*.3:0),.78-.26*q+(b<0?.05:0)],f:[.22,.205,K(t,[.42,0],[.47,.85],[.56,.8],[.62,0])],s:[1+.04*q,1-.05*q],rot:-.12+K(t,[.08,0],[.28,-.14],[.44,.16],[.58,.16],[.74,0]),h:0,free:1,z:1,eye:[-.06*q-.02,.05-.07*q]}},
+ t=>{const d=K(t,[.08,0],[.28,-.35],[.44,1],[.58,1],[.74,0]);
+  return{m:[-.29,.36-.1*Math.max(0,d)],t:[-.34,.78-.24*Math.max(0,d)],f:[.225,.21+.045*Math.max(0,d),K(t,[.42,0],[.47,.6],[.56,.6],[.63,0])],s:[1+.05*d,1-.05*d],rot:.36,h:K(t,[.08,.22],[.28,.32],[.44,0],[.58,0],[.74,.22]),z:1.03-.13*d,eye:[-.05,.05]}}];
+function frame(c,v,t,W){const x=c.getContext('2d'),H=W;c.width=c.height=W;const k=W/300,tx=112,ty=104,o=touch[v](t),u=62*o.z;
+ const on=t>.44&&t<.58;x.scale(k,k);x.fillStyle='#222a38';x.fillRect(0,0,300,300);x.strokeStyle='#36435a';x.lineWidth=13;x.beginPath();x.moveTo(-10,250);x.lineTo(310,175);x.moveTo(215,-10);x.lineTo(285,310);x.stroke();
+ const pr=on?3:0;x.fillStyle=on?'#4b7bff':'#3a465c';x.beginPath();x.roundRect(40+pr,74+pr,146-pr*2,60-pr*2,16);x.fill();x.fillStyle='#fff';x.globalAlpha=.85;x.beginPath();x.roundRect(58,99,36,9,5);x.fill();x.globalAlpha=1;
+ if(t>.45&&t<.8){const r=(t-.45)/.35;for(const q of[r,r-.22])if(q>0){x.strokeStyle=`rgba(216,255,90,${(1-q)*.95})`;x.lineWidth=5*(1-q)+1;x.beginPath();x.arc(tx,ty,10+q*50,0,7);x.stroke()}}
+ g.viewport(0,0,N,N);g.uniform2f(U('R'),N,N);g.uniform2f(U('m'),...o.m);g.uniform2f(U('t2'),...o.t);g.uniform4f(U('f'),...o.f,0);g.uniform2f(U('sz'),...o.s);g.uniform3f(U('e'),...o.eye,on?.62:(t>.9&&t<.94?.1:1));g.uniform1f(U('rot'),o.rot);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.TRIANGLES,0,3);
+ const sc=q=>[Math.cos(o.rot)*q[0]-Math.sin(o.rot)*q[1],Math.sin(o.rot)*q[0]+Math.cos(o.rot)*q[1]];
+ let a=o;if(o.free){a=touch[v](.5)}const r=a.rot,ax=Math.cos(r)*a.t[0]-Math.sin(r)*a.t[1],ay=Math.sin(r)*a.t[0]+Math.cos(r)*a.t[1];
+ const dl=Math.hypot(...sc([a.t[0]-a.m[0],a.t[1]-a.m[1]])),dr=[(sc(a.t)[0]-sc(a.m)[0])/dl,(sc(a.t)[1]-sc(a.m)[1])/dl],pad=.1;
+ const X=tx-(ax+(o.free?0:dr[0]*(o.h-pad+.0)))*u,Y=ty+(ay+(o.free?0:dr[1]*(o.h-pad)))*u;
+ const lift=on?0:Math.min(1,Math.abs(t-.51)*3);x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=(4+lift*14)*k;x.shadowOffsetX=lift*7*k;x.shadowOffsetY=(3+lift*13)*k;
+ const side=3.2*u;x.drawImage(cv,X-side/2,Y-side/2,side,side)}
+const live=[];[['A. 콕 찍기','뒤로 살짝 물러났다가 곧게 찌르고, 끝이 납작하게 눌립니다.'],['B. 톡 두드리기','진짜 손가락처럼 구부려서 위에서 톡 누릅니다.'],['C. 꾹 누르기','화면 안쪽으로 몸을 실어 깊게 누릅니다.']].forEach(([n,d],v)=>{
+ const s=document.createElement('section');s.innerHTML=`<div class="t"><h2>${n}</h2><p>${d}</p></div>`;const c=document.createElement('canvas');c.style.cssText='width:260px;height:260px';s.append(c);live.push([c,v]);
+ [['준비',.02],['당기기',.29],['닿는 순간',.5],['떼기',.65]].forEach(([l,t])=>{const f=document.createElement('figure'),k=document.createElement('canvas');k.style.cssText='width:160px;height:160px';frame(k,v,t,320);f.append(k);f.insertAdjacentHTML('beforeend',`<figcaption>${l}</figcaption>`);s.append(f)});document.querySelector('main').append(s)});
+const fixed=new URLSearchParams(location.search).get('t');function tick(n){const t=fixed?+fixed:n/1700%1;for(const [c,v] of live)frame(c,v,t,520);if(!fixed)requestAnimationFrame(tick)}tick(0);
+</script></html>

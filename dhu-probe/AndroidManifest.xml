@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.dashhands.dhutest" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
+    <queries>
+        <package android:name="com.sec.android.app.popupcalculator"/>
+        <package android:name="com.nhn.android.nmap"/>
+        <package android:name="com.google.android.apps.youtube.music"/>
+    </queries>
+    <application android:label="Hands DHU Test" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".Main" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".Panel" android:exported="false" android:screenOrientation="portrait"/>
+        <activity android:name=".Panel$Target" android:exported="false" android:resizeableActivity="true" android:excludeFromRecents="true" android:taskAffinity="dev.dashhands.dhutest.panel"/>
+        <service android:name=".Probe" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/probe"/>
+        </service>
+    </application>
+</manifest>
+

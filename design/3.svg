@@ -1,0 +1,6 @@
+<svg width="512" height="512" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="200" rx="46" fill="#2f7f79"/><g transform="translate(18 18) scale(.82)">
+<path d="M62 180q-2-52 38-52t38 52z" fill="#c98245"/><path d="M78 180q0-32 22-32t22 32z" fill="#fff0da"/>
+<rect x="72" y="124" width="56" height="13" rx="6.500" fill="#e8413c"/><circle cx="100" cy="140" r="8" fill="#ffd04a"/>
+<rect x="54" y="32" width="92" height="90" rx="42" fill="#dd9a58"/><path d="M62 44Q34 42 34 78q0 24 14 24t18-30zM138 44q28-2 28 34q0 24-14 24t-18-30z" fill="#8a5229"/>
+<ellipse cx="100" cy="97" rx="26" ry="20" fill="#fff0da"/><ellipse cx="100" cy="87" rx="10" ry="7" fill="#1b2233"/><ellipse cx="80" cy="69" rx="8" ry="10.0" fill="#1b2233"/><circle cx="82.4" cy="65.4" r="2.8" fill="#fff"/><ellipse cx="120" cy="69" rx="8" ry="10.0" fill="#1b2233"/><circle cx="122.4" cy="65.4" r="2.8" fill="#fff"/><path d="M92 101q8 8 16 0" fill="none" stroke="#1b2233" stroke-width="5" stroke-linecap="round"/>
+<path d="M22 58q-8 14 0 28M178 58q8 14 0 28" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/></g></svg>

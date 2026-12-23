@@ -2,6 +2,12 @@
 
 use serde_json::Value;
 
+pub const FPS: [i32; 3] = [10, 15, 20];
+pub fn video_fps(settings: &Value) -> i32 {
+    let value = settings["video_fps"].as_i64();
+    FPS.into_iter().find(|fps| Some(i64::from(*fps)) == value).unwrap_or(20)
+}
+
 /// `points` is the size on a car screen 480 points high, which is how Android Auto measures them.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Look { pub shown: bool, pub points: i32, pub color: u32, pub opacity: i32 }
@@ -25,6 +31,12 @@ impl Look {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn video_defaults_match_existing_installations() {
+        assert_eq!(video_fps(&Value::Null), 20);
+        assert_eq!(video_fps(&serde_json::json!({"video_fps": -1})), 20);
+        for rate in FPS { assert_eq!(video_fps(&serde_json::json!({"video_fps": rate})), rate); }
+    }
     #[test]
     fn reads_settings() {
         assert_eq!(Look::from(&Value::Null), Look::default());

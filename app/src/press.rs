@@ -5,6 +5,44 @@ pub const TWICE: i64 = 1;
 pub const LONG: i64 = 2;
 const HOLD: i64 = 600;
 
+#[derive(Default)]
+pub struct Extra {
+    presses: Option<Presses>,
+    last: Option<(bool, std::time::Instant)>,
+    released: Option<(i64, i64, Option<i64>)>,
+}
+
+impl Extra {
+    pub fn configure(&mut self, code: Option<i64>) {
+        if self.presses.as_ref().map(|p| p.code) != code {
+            self.presses = code.map(|c| Presses::new(c, TWICE));
+            self.last = None;
+            self.released = None;
+        }
+    }
+    pub fn enabled(&self) -> bool { self.presses.is_some() }
+    pub fn recent(&self) -> Option<(i64, Option<i64>)> {
+        self.released.map(|(code, _, interval)| (code, interval))
+    }
+    pub fn add(&mut self, event: Event) -> bool {
+        if self.enabled() && !event.down {
+            let interval = self.released.and_then(|(code, at, _)| {
+                let gap = event.at - at;
+                (code == event.code && (0..=3000).contains(&gap)).then_some(gap)
+            });
+            self.released = Some((event.code, event.at, interval));
+        }
+        self.presses.as_mut().is_some_and(|p| p.add(event))
+    }
+    // Android Auto uses epoch timestamps and media keys use uptime. Compare receipt times.
+    pub fn allow(&mut self, media: bool, now: std::time::Instant) -> bool {
+        if !self.enabled() { return !media }
+        if self.last.is_some_and(|(source, at)| source != media && now.duration_since(at).as_millis() < 800) { return false }
+        self.last = Some((media, now));
+        true
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Event { pub at: i64, pub code: i64, pub down: bool, pub long: bool }
 
@@ -37,6 +75,27 @@ pub fn read(line: &str) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn optional_media_shortcut() {
+        let mut extra = Extra::default();
+        let now = std::time::Instant::now();
+        assert!(extra.allow(false, now));
+        assert!(!extra.allow(true, now));
+        extra.configure(Some(88));
+        let mut tap = |at| {
+            let event = Event { at, code: 88, down: true, long: false };
+            assert!(!extra.add(event));
+            extra.add(Event { down: false, at: at + 50, ..event })
+        };
+        assert!(!tap(100));
+        assert!(tap(400));
+        assert_eq!(extra.recent(), Some((88, Some(300))));
+        assert!(extra.allow(true, now));
+        assert!(!extra.allow(false, now));
+        assert!(extra.allow(false, now + std::time::Duration::from_secs(1)));
+        extra.configure(None);
+        assert_eq!(extra.recent(), None);
+        assert!(extra.allow(false, now));
+    }
     #[test] fn reads_the_log() {
         let line = "  1765000000.123  9223  9300 I CAR.CAM : Received keycode {keycode:85, down:true, metaState:0, longpress:false}";
         assert_eq!(read(line), Some(Event { at: 1_765_000_000_123, code: 85, down: true, long: false }));

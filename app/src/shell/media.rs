@@ -63,14 +63,18 @@ impl Codec {
             (ok == 0).then_some(codec)
         }
     }
-    fn take(&self) -> Option<(Vec<u8>, Info)> {
+    fn take(&self, spare: usize) -> Option<(Vec<u8>, Info)> {
         let mut info = Info { offset: 0, size: 0, pts: 0, flags: 0 };
         unsafe {
             let i = AMediaCodec_dequeueOutputBuffer(self.0, &mut info, 0);
             if i < 0 { return None }
             let mut size = 0;
             let data = AMediaCodec_getOutputBuffer(self.0, i as usize, &mut size);
-            let bytes = if data.is_null() { Vec::new() } else { std::slice::from_raw_parts(data.add(info.offset as usize), info.size as usize).to_vec() };
+            let mut bytes = Vec::new();
+            if !data.is_null() && info.size > 0 && info.offset >= 0 && info.offset as usize + info.size as usize <= size {
+                bytes.reserve_exact(info.size as usize + spare);
+                bytes.extend_from_slice(std::slice::from_raw_parts(data.add(info.offset as usize), info.size as usize));
+            }
             AMediaCodec_releaseOutputBuffer(self.0, i as usize, false);
             Some((bytes, info))
         }
@@ -78,26 +82,44 @@ impl Codec {
 }
 
 /// Compresses whatever is drawn on `window`.
-pub struct Video { codec: Codec, pub window: P, header: Vec<u8> }
+pub struct Video { codec: Codec, pub window: P, header: Vec<u8>, awaiting_sync: Option<i64> }
 impl Video {
-    pub fn new(w: i32, h: i32) -> Option<Video> {
+    pub fn new(w: i32, h: i32, fps: i32, local_speech: bool) -> Option<Video> {
+        let bitrate = match fps { 10 => 1_250_000, 15 => 1_875_000, _ => 2_500_000 };
         let codec = Codec::new(c"video/avc", |f| unsafe {
-            for (name, v) in [(c"width", w), (c"height", h), (c"color-format", 0x7f00_0789), (c"bitrate", 2_500_000), (c"bitrate-mode", 1), (c"frame-rate", 20),
-                (c"i-frame-interval", 10), (c"profile", 1), (c"level", 0x800), (c"max-bframes", 0), (c"latency", 1), (c"priority", 0)] { AMediaFormat_setInt32(f, name.as_ptr(), v) }
-            AMediaFormat_setFloat(f, c"max-fps-to-encoder".as_ptr(), 20.);
+            for (name, v) in [(c"width", w), (c"height", h), (c"color-format", 0x7f00_0789), (c"bitrate", bitrate), (c"bitrate-mode", 1), (c"frame-rate", fps),
+                (c"i-frame-interval", if local_speech { 1 } else { 10 }), (c"profile", 1), (c"level", 0x800), (c"max-bframes", 0), (c"latency", 1), (c"priority", 0)] { AMediaFormat_setInt32(f, name.as_ptr(), v) }
+            AMediaFormat_setFloat(f, c"max-fps-to-encoder".as_ptr(), fps as f32);
             // Skydive needs a new picture of a still screen after every action.
             AMediaFormat_setInt64(f, c"repeat-previous-frame-after".as_ptr(), 150_000);
         })?;
         let mut window = null_mut();
-        unsafe { (AMediaCodec_createInputSurface(codec.0, &mut window) == 0 && AMediaCodec_start(codec.0) == 0).then_some(Video { codec, window, header: Vec::new() }) }
+        unsafe { (AMediaCodec_createInputSurface(codec.0, &mut window) == 0 && AMediaCodec_start(codec.0) == 0).then_some(Video { codec, window, header: Vec::new(), awaiting_sync: None }) }
+    }
+    // Frames accumulated during signalling must not be stamped as new pictures.
+    // Resume only at a full picture, never halfway through a chain of P frames.
+    pub fn begin_stream(&mut self) {
+        self.awaiting_sync = Some(now());
+        self.refresh();
     }
     /// The next picture, and when it was taken on the system clock in microseconds.
     pub fn next(&mut self) -> Option<(Vec<u8>, i64)> {
+        if self.awaiting_sync.is_some_and(|at| now() - at >= 400_000) { self.begin_stream() }
         loop {
-            let (mut data, info) = self.codec.take()?;
+            let (mut data, info) = self.codec.take(72 + self.header.len())?;
             if info.flags & HEADER != 0 { self.header = data; continue }
-            if info.flags & KEY != 0 && data.get(4).or(data.get(3)).is_none_or(|b| b & 31 != 7) { data = [&self.header[..], &data].concat() }
-            if !data.is_empty() { return Some((data, info.pts)) }
+            if data.is_empty() { continue }
+            if self.awaiting_sync.is_some() {
+                if info.flags & KEY == 0 || now().saturating_sub(info.pts) >= 500_000 { continue }
+                self.awaiting_sync = None;
+            }
+            if info.flags & KEY != 0 && data.get(4).or(data.get(3)).is_none_or(|b| b & 31 != 7) {
+                let end = data.len();
+                data.resize(end + self.header.len(), 0);
+                data.copy_within(..end, self.header.len());
+                data[..self.header.len()].copy_from_slice(&self.header);
+            }
+            return Some((data, info.pts))
         }
     }
     pub fn refresh(&self) {
@@ -121,18 +143,21 @@ impl Speech {
         })?;
         unsafe { (AMediaCodec_start(codec.0) == 0).then_some(Speech { codec, at: 0 }) }
     }
-    pub fn encode(&mut self, block: &[i16; BLOCK]) -> Vec<Vec<u8>> {
+    pub fn encode(&mut self, block: &[i16; BLOCK]) -> impl Iterator<Item = Vec<u8>> + '_ {
         unsafe {
             let i = AMediaCodec_dequeueInputBuffer(self.codec.0, 20_000);
             if i >= 0 {
                 let mut size = 0;
                 let to = AMediaCodec_getInputBuffer(self.codec.0, i as usize, &mut size);
-                if !to.is_null() && size >= BLOCK * 2 { std::ptr::copy_nonoverlapping(block.as_ptr().cast::<u8>(), to, BLOCK * 2) }
-                AMediaCodec_queueInputBuffer(self.codec.0, i as usize, 0, BLOCK * 2, self.at, 0);
+                let len = if !to.is_null() && size >= BLOCK * 2 {
+                    std::ptr::copy_nonoverlapping(block.as_ptr().cast::<u8>(), to, BLOCK * 2);
+                    BLOCK * 2
+                } else { 0 };
+                AMediaCodec_queueInputBuffer(self.codec.0, i as usize, 0, len, self.at, 0);
                 self.at += 20_000;
             }
         }
-        std::iter::from_fn(|| self.codec.take()).filter(|(data, info)| info.flags & HEADER == 0 && !data.is_empty()).map(|o| o.0).collect()
+        std::iter::from_fn(|| self.codec.take(0)).filter(|(data, info)| info.flags & HEADER == 0 && !data.is_empty()).map(|o| o.0)
     }
 }
 // SAFETY: a codec may be used from any thread, one at a time.
@@ -159,14 +184,14 @@ impl Mic {
             match AAudioStream_requestStart(stream) { 0 => Ok(mic), e => Err(e) }
         }
     }
-    pub fn read(&self, block: &mut [i16; BLOCK]) -> bool {
+    pub fn read(&self, block: &mut [i16; BLOCK]) -> Result<(), i32> {
         let mut done = 0;
         while done < BLOCK {
             let n = unsafe { AAudioStream_read(self.0, block[done..].as_mut_ptr(), (BLOCK - done) as i32, Duration::from_millis(200).as_nanos() as i64) };
-            if n <= 0 { return false }
+            if n <= 0 { return Err(n) }
             done += n as usize;
         }
-        true
+        Ok(())
     }
 }
 impl Drop for Mic { fn drop(&mut self) { unsafe { AAudioStream_requestStop(self.0); AAudioStream_close(self.0); } } }

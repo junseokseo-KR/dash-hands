@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>핸즈 · 빼꼼 인사</title>
+<style>
+body{margin:0;background:#0b0c18;color:#faf8ff;font:16px system-ui,sans-serif;display:grid;min-height:100svh;place-items:center}
+main{width:min(92vw,800px,115vh)}
+video{display:block;width:100%;border-radius:24px;box-shadow:0 16px 90px #6951bc26}
+nav,header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0}
+header{justify-content:space-between;color:#bca8ff;font-weight:bold;letter-spacing:.1em}
+small{letter-spacing:0;color:#b6b4ce}
+button{background:#212137;color:inherit;border:1px solid #39394f;border-radius:22px;font:inherit;padding:9px 16px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#cabbff;color:#19172b}
+#slow{margin-left:auto}
+</style>
+<main>
+<header>DASH HANDS <small>등장과 퇴장 미리보기</small></header>
+<video src="hands.mp4" muted autoplay playsinline loop aria-label="핸즈가 빼꼼 나타나 두 번 뛰고 손을 흔들며 사라집니다"></video>
+<nav><button data-t="0">빼꼼</button><button data-t="2.6">폴짝폴짝</button><button data-t="3.8">손 흔들기</button><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button></nav>
+</main>
+<script>
+const v=document.querySelector('video'), slow=document.querySelector('#slow'), pause=document.querySelector('#pause')
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{v.currentTime=Number(b.dataset.t);v.play()})
+slow.onclick=()=>{v.playbackRate=v.playbackRate===1?.5:1;slow.setAttribute('aria-pressed',v.playbackRate===.5)}
+pause.onclick=()=>v.paused?v.play():v.pause()
+v.onplay=v.onpause=()=>pause.textContent=v.paused?'재생':'일시정지'
+v.onerror=()=>{document.querySelector('nav').remove();v.outerHTML='<img width="100%" src="hands.gif" alt="핸즈 인사">'}
+</script>
+</html>

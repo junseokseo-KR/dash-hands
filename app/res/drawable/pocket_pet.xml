@@ -1,0 +1,18 @@
+<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="false">
+    <item android:drawable="@drawable/pet_22" android:duration="98"/>
+    <item android:drawable="@drawable/pet_23" android:duration="98"/>
+    <item android:drawable="@drawable/pet_24" android:duration="98"/>
+    <item android:drawable="@drawable/pet_25" android:duration="98"/>
+    <item android:drawable="@drawable/pet_26" android:duration="98"/>
+    <item android:drawable="@drawable/pet_27" android:duration="98"/>
+    <item android:drawable="@drawable/pet_28" android:duration="98"/>
+    <item android:drawable="@drawable/pet_29" android:duration="98"/>
+    <item android:drawable="@drawable/pet_30" android:duration="98"/>
+    <item android:drawable="@drawable/pet_31" android:duration="98"/>
+    <item android:drawable="@drawable/pet_32" android:duration="98"/>
+    <item android:drawable="@drawable/pet_33" android:duration="98"/>
+    <item android:drawable="@drawable/pet_34" android:duration="98"/>
+    <item android:drawable="@drawable/pet_35" android:duration="98"/>
+    <item android:drawable="@drawable/pet_36" android:duration="98"/>
+    <item android:drawable="@drawable/pet_37" android:duration="98"/>
+</animation-list>

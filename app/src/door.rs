@@ -16,6 +16,15 @@ extern "system" fn Java_dev_dashhands_Door_call(mut env: JNIEnv, this: JObject, 
         let reply = match method.as_str() {
             "hello" => setup::hello(env, &context, &arg)?.map(Vec::from),
             "save" => setup::save(env, &context, &arg)?.then(|| vec![("ok", "1".to_string())]),
+            "widget_return" => {
+                let Ok(id) = arg.parse::<u64>() else { return Ok(null_mut()) };
+                // AppWidgetManager checks the provider's own UID.
+                let token=env.call_static_method("android/os/Binder","clearCallingIdentity","()J",&[])?.j()?;
+                let result=crate::widget::returned(env,&context,id);
+                env.call_static_method("android/os/Binder","restoreCallingIdentity","(J)V",&[token.into()])?;
+                result?;
+                Some(vec![("ok","1".to_string())])
+            }
             _ => None,
         };
         let Some(reply) = reply else { return Ok(null_mut()) };

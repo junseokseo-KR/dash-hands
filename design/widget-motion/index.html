@@ -1,0 +1,96 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hands · 위젯과 인사</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101015;color:#f6f5fd;font:15px "Segoe UI","Malgun Gothic",sans-serif;letter-spacing:-.035em}main{max-width:1220px;margin:auto;padding:clamp(16px,3vw,44px)}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:clamp(21px,2.7vw,32px);margin:6px 0 0;font-weight:650;letter-spacing:-.055em}small{color:#b6a0f5;font:700 12px "Segoe UI";letter-spacing:.18em}
+button{border:1px solid #393943;background:#212127;color:#e7e6ec;font:inherit;font-weight:600;border-radius:30px;padding:10px 17px;cursor:pointer}button:hover,button:focus-visible{border-color:#ad94eb}button[aria-pressed=true],#play{background:#d5c2ff;color:#261d3b;border-color:#d5c2ff}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:26px 0 12px}
+article{min-width:0}.view{display:block;width:100%;aspect-ratio:360/472;border-radius:27px;cursor:pointer;outline-offset:3px;box-shadow:0 5px 24px #0002}h2{margin:16px 0 5px;font-size:18px;display:flex;align-items:center;gap:9px;font-weight:650}h2 span{font:700 13px "Segoe UI";color:#c6b1f7}h2 em{font:12px "Segoe UI";color:#a6a5b4;margin-left:auto}p{color:#aaa9b5;line-height:1.65;font-size:14px;margin:0}
+footer{border-top:1px solid #2c2c35;margin-top:24px;padding-top:20px}footer button{background:transparent;font-size:13px;padding:8px 14px}#phase{color:#e0d3ff;font-weight:600;min-width:74px}input{accent-color:#cfb3ff;min-width:130px;flex:1;cursor:pointer}#tempo{color:#9c98ac;font:13px "Segoe UI";font-variant-numeric:tabular-nums}
+@media(max-width:790px){#cards{grid-template-columns:repeat(3,min(83vw,345px));overflow-x:auto;scroll-snap-type:x mandatory;padding:3px 2px 12px}article{scroll-snap-align:center}header{gap:16px}footer .row{width:100%;justify-content:start}}
+</style></head><body>
+<main><header><div><small>HANDS &nbsp;/&nbsp; MOTION STUDY</small><h1>위젯에서 나와서, 다시 제자리로</h1></div><div class="row"><button id="slow" aria-pressed="false">0.5배속</button><button id="pause">일시정지</button><button id="play">↻ 다시 보기</button></div></header>
+<div id="cards"></div>
+<footer><span id="phase">대기</span><input type="range" aria-label="애니메이션 시간" min="0" max="7600" step="10" value="0"><span id="tempo">0.0 / 7.6 s</span><div class="row"><button data-ms="300">위젯만</button><button data-ms="1050">등장부터</button><button data-ms="3960">퇴장부터</button></div></footer>
+</main>
+<script>
+const $=q=>document.querySelector(q),sheet=new Image(), cards=[],names=[
+['A','나이트','4 × 1','왼쪽에서 폴짝. 인사하고 왔던 길로 돌아와요.'],
+['B','라일락','4 × 1','위젯 위로 빼꼼. 끝나면 살짝 숨어 눈만 한 번 더 보여요.'],
+['C','포켓','2 × 1','가운데서 곧장 쏙. 돌아올 때 한 번 통통 튀어요.']]
+const PI=Math.PI, sin=Math.sin,cos=Math.cos,clamp=x=>Math.max(0,Math.min(x,1)),smooth=x=>{x=clamp(x);return x*x*(3-2*x)},lerp=(x,y,t)=>x+(y-x)*t
+let ms=0,playing=true,speed=1,prev=0
+function base(c){
+ const grad=c.createLinearGradient(0,0,294,472);['#151d37','#34456a','#8b86b9','#a895bf'].forEach((s,i)=>grad.addColorStop(i/3,s));c.fillStyle=grad;c.fillRect(0,0,360,472)
+ function layer(path,top,bot,y,h){let g=c.createLinearGradient(0,y,120,h);g.addColorStop(0,top);g.addColorStop(1,bot);c.fillStyle=g;c.fill(new Path2D(path))}
+ let glow=c.createRadialGradient(325,182,2,325,182,258);glow.addColorStop(0,'#ffd8cb88');glow.addColorStop(1,'#ffc09800');c.fillStyle=glow;c.fillRect(0,0,360,472)
+ layer('M-10 122 C128 239 215 45 370 104 V500 H-10Z','#b3b6e3','#5f6197',90,320)
+ layer('M-10 139 C139 275 221 72 370 113 V500 H-10Z','#767daf','#383d69',135,390)
+ layer('M-10 245 C142 110 290 297 370 175 V500 H-10Z','#eac9de','#70619b',195,390)
+ layer('M-10 274 C145 118 268 355 370 184 V500 H-10Z','#a28cbd','#34325d',190,352)
+ layer('M-10 353 C133 203 249 409 370 273 V500 H-10Z','#4f5389','#191e3d',288,477)
+ layer('M-10 384 C150 271 211 492 370 305 V500 H-10Z','#383b67','#14192d',349,477)
+ let seed=719;for(let i=0;i<18000;i++){seed=seed*16807%2147483647;let x=seed%360;seed=seed*16807%2147483647;let y=seed%472;c.fillStyle=i%2?'#ffffff08':'#00000009';c.fillRect(x,y,1,1)}
+ text(c,'10:08',180,69,50,'#fff',300,'center')
+
+ for(let j=0;j<4;j++){let x=54+j*84;box(c,x-22,388,44,44,15,['#63ba89','#638eed','#8b7ac6','#e2e5ec'][j]);icon(c,['phone','chat','compass','camera'][j],x,410,21,j==3?'#303445':'#fff')}
+ box(c,135,458,90,4,2,'#ffffffad')
+}
+function box(c,x,y,w,h,r,col,border){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=col;c.fill();if(border){c.lineWidth=1;c.strokeStyle=border;c.stroke()}}
+function text(c,s,x,y,size,col,weight=500,align='left'){c.fillStyle=col;c.font=weight+' '+size+'px "Segoe UI","Malgun Gothic",sans-serif';c.textAlign=align;c.fillText(s,x,y)}
+const paths={phone:'M5 2L9 7L7 10Q9 15 14 17L17 15L22 19Q21 23 17 22Q5 20 2 7Q1 3 5 2Z',chat:'M4 4H20Q22 4 22 7V15Q22 18 19 18H10L5 22V18Q2 18 2 15V7Q2 4 4 4Z M7 9H17 M7 13H14',compass:'M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2 M16 8L13 13L8 16L11 11Z',camera:'M3 6H7L9 3H15L17 6H21Q23 6 23 9V18Q23 20 20 20H4Q1 20 1 18V9Q1 6 3 6 M12 9A4 4 0 1 0 12 17A4 4 0 1 0 12 9',mic:'M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12Z M5 11A7 7 0 0 0 19 11 M12 18V22 M9 22H15',keys:'M3 5H21Q23 5 23 7V17Q23 19 21 19H3Q1 19 1 17V7Q1 5 3 5 M6 9H6.1 M10 9H10.1 M14 9H14.1 M18 9H18.1 M6 12H6.1 M10 12H10.1 M14 12H14.1 M18 12H18.1 M8 15H16',audio:'M2 10V14 M7 6V18 M12 3V21 M17 7V17 M22 10V14'}
+function icon(c,id,x,y,size,col){c.save();c.translate(x-size/2,y-size/2);c.scale(size/24,size/24);c.lineWidth=2;c.strokeStyle=col;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(paths[id]));c.restore()}
+function avatar(c,n,x,y,w,h=w,rot=0){c.save();c.translate(x,y);c.rotate(rot);c.shadowColor='#14103135';c.shadowBlur=9;c.shadowOffsetY=5;c.drawImage(sheet,n%11*160,Math.floor(n/11)*160,160,160,-w/2,-h/2,w,h);c.restore()}
+function scene({c,bg,i},t){
+ c.drawImage(bg,0,0,360,472)
+ let ease=(a,b)=>smooth((t-a)/(b-a)),start=1100,up=ease(start,start+590),back=ease(5570,6310),air=up-back
+ c.save();c.globalAlpha=1-air;text(c,'12월 23일 수요일',180,99,13,'#f2f1ff',500,'center');c.restore()
+ const x0=[65,74,180][i],y0=[316,300,292][i],sz=[107,133,131][i]
+ const press=ease(945,1100)-ease(1100,1240),land=ease(1640,1740)-ease(1740,1930),home=ease(6220,6350)-ease(6350,6500)
+ const shade=ease(1040,1580)-ease(5430,6220)
+ c.save();c.translate(180,315);let s=1-.033*press+.014*home;c.scale(s,s);c.translate(-180,-315);c.shadowColor='#11102550';c.shadowBlur=26;c.shadowOffsetY=9
+ if(i===0){box(c,22,279,316,78,29,'#171724f5','#ffffff2b');c.shadowColor='transparent'
+ text(c,'Hands',115,313,19,'#fff',650);text(c,'말하거나 입력하기',115,334,12,'#c0bbd3');box(c,276,297,42,42,21,'#d8c4ff');icon(c,'audio',297,318,22,'#332652')}
+ if(i===1){let g=c.createLinearGradient(22,300,338,351);g.addColorStop(0,'#f4efff');g.addColorStop(1,'#d6c6fc');box(c,22,286,316,70,35,g,'#ffffff85');c.shadowColor='transparent'
+ c.save();c.globalAlpha=1-air;c.fillStyle='#a08acb61';c.beginPath();c.ellipse(75,312,39,5,0,0,2*PI);c.fill();c.restore();text(c,'핸즈, 부탁해',130,327,17,'#302344',700);icon(c,'audio',296,321,23,'#65518e')}
+ if(i===2){box(c,107,276,146,85,31,'#e5d9ff33','#ffffff66');c.shadowColor='transparent';box(c,114,283,132,71,25,'#27233ae6');text(c,'Hands',180,344,15,'#fcf7ff',600,'center')}
+ c.restore()
+ c.fillStyle='rgba(7,8,24,'+shade*.45+')';c.fillRect(0,0,360,472)
+ if(shade>0){
+ c.save();c.globalAlpha=shade;c.translate(0,18*(1-shade));c.shadowColor='#100d263b';c.shadowBlur=35;box(c,41,183,278,84,28,'#1c192afc','#ffffff30');c.shadowColor='transparent'
+ text(c,'어떤 일을 할까요?',180,214,16,'#fff',650,'center');icon(c,'mic',111,241,16,'#d5bcff');text(c,'음성',126,246,13,'#ede1ff',600);box(c,179,233,1,15,1,'#ffffff28');icon(c,'keys',208,241,17,'#d5bcff');text(c,'입력',225,246,13,'#ede1ff',600);c.restore()}
+ let travel=clamp((t-start)/590),exit=clamp((t-5570)/740)
+ let x=lerp(x0,180,air)+(i==0?26:i==1?-19:0)*sin(PI*travel)+(i==0?-24:i==1?20:0)*sin(PI*exit)
+ let y=lerp(y0,130,air)-[52,34,45][i]*sin(PI*travel)-[29,39,14][i]*sin(PI*exit)+5*land+4*home
+ let n=26
+ if(t>=1100&&t<1740)n=15+Math.min(6,Math.floor(travel*7))
+ if(t>=1740&&t<3980)n=22+Math.floor((t-1740)/100)%16
+ if(t>=3980&&t<4940)n=82+Math.floor((t-3980)/40)
+ if(t>=4940&&t<5570)n=57+Math.min(10,Math.floor((t-4940)/60))
+ if(t>=5570&&t<6310)n=66-Math.floor(exit*2)
+ let size=lerp(sz,181,air),squash=.12*(press+land+home)-.08*sin(PI*travel)
+ if(i==1&&t>5880&&t<7290){
+ const phase=ease(5880,6340)-ease(6950,7290)
+ y+=49*phase-35*(ease(6430,6600)-ease(6710,6940))
+ }
+ if(i==2)y-=14*(ease(6320,6490)-ease(6490,6670))
+ if(i==1){c.save();c.beginPath();const edge=lerp(315,350,air);c.moveTo(0,0);c.lineTo(360,0);c.lineTo(360,edge-7);c.lineTo(116,edge-7);c.quadraticCurveTo(75,edge+6,33,edge-7);c.lineTo(0,edge-7);c.closePath();c.clip();avatar(c,n,x,y,size*(1+squash*.5),size*(1-squash),-.13*sin(PI*travel));c.restore()}
+ else avatar(c,n,x,y,size*(1+squash*.5),size*(1-squash),-.14*sin(PI*travel)+.16*sin(PI*exit))
+}
+function render(){for(let card of cards)scene(card,ms);$('input').value=ms;$('#phase').textContent=ms<1000?'대기':ms<1800?'등장':ms<3980?'명령 대기':ms<4940?'헥헥':ms<5570?'안녕!':ms<6960?'제자리로':'대기';$('#tempo').textContent=(ms/1000).toFixed(1)+' / 7.6 s';$('#pause').textContent=playing?'일시정지':'재생'}
+function loop(now){if(playing&&prev){ms=(ms+Math.min(now-prev,100)*speed)%7600;render()}prev=now;requestAnimationFrame(loop)}
+function go(t,play=true){ms=t;playing=play;render()}
+sheet.onload=()=>{
+ names.forEach(([letter,name,sz,desc],i)=>{
+ let article=document.createElement('article');article.innerHTML='<canvas width="900" height="1180" class="view" tabindex="0" role="button" aria-label="'+name+' 재생"></canvas><h2><span>'+letter+'</span>'+name+'<em>'+sz+'</em></h2><p>'+desc+'</p>';$('#cards').append(article)
+ const canvas=article.querySelector('canvas'),bg=canvas.cloneNode(),c=canvas.getContext('2d'),b=bg.getContext('2d');b.scale(2.5,2.5);base(b);c.scale(2.5,2.5);cards.push({c,bg,i});canvas.onclick=()=>go(930);canvas.onkeydown=e=>{if(e.key=='Enter')go(930)}
+ })
+ const at=new URLSearchParams(location.search).get('at');if(at)go(+at,false)
+ render();requestAnimationFrame(loop)
+}
+$('#slow').onclick=()=>{speed=speed==1?.5:1;$('#slow').setAttribute('aria-pressed',speed!=1)}
+$('#pause').onclick=()=>go(ms,!playing);$('#play').onclick=()=>go(0)
+$('input').oninput=e=>go(+e.target.value,false)
+document.querySelectorAll('[data-ms]').forEach(b=>b.onclick=()=>go(+b.dataset.ms,b.dataset.ms!='300'))
+sheet.src='frames.png'
+</script></body></html>

@@ -1,0 +1,23 @@
+<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="false">
+    <item android:drawable="@drawable/pocket_shy_00" android:duration="130"/>
+    <item android:drawable="@drawable/pocket_shy_01" android:duration="75"/>
+    <item android:drawable="@drawable/pocket_shy_02" android:duration="70"/>
+    <item android:drawable="@drawable/pocket_shy_03" android:duration="70"/>
+    <item android:drawable="@drawable/pocket_shy_04" android:duration="75"/>
+    <item android:drawable="@drawable/pocket_shy_05" android:duration="105"/>
+    <item android:drawable="@drawable/pocket_shy_06" android:duration="100"/>
+    <item android:drawable="@drawable/pocket_shy_07" android:duration="350"/>
+    <item android:drawable="@drawable/pocket_shy_08" android:duration="190"/>
+    <item android:drawable="@drawable/pocket_shy_09" android:duration="45"/>
+    <item android:drawable="@drawable/pocket_shy_10" android:duration="65"/>
+    <item android:drawable="@drawable/pocket_shy_11" android:duration="45"/>
+    <item android:drawable="@drawable/pocket_shy_12" android:duration="155"/>
+    <item android:drawable="@drawable/pocket_shy_08" android:duration="340"/>
+    <item android:drawable="@drawable/pocket_shy_07" android:duration="260"/>
+    <item android:drawable="@drawable/pocket_shy_06" android:duration="145"/>
+    <item android:drawable="@drawable/pocket_shy_07" android:duration="220"/>
+    <item android:drawable="@drawable/pocket_shy_03" android:duration="120"/>
+    <item android:drawable="@drawable/pocket_shy_02" android:duration="135"/>
+    <item android:drawable="@drawable/pocket_shy_01" android:duration="135"/>
+    <item android:drawable="@drawable/pocket_shy_00" android:duration="540"/>
+</animation-list>

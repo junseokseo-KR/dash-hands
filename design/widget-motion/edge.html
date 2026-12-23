@@ -1,0 +1,27 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hands · 다음 명령</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-content:center;background:#111017;color:#f9f6ff;font:15px system-ui;text-align:center}
+main{position:relative;overflow:hidden;width:min(384px,96vw);height:min(720px,84dvh);background:radial-gradient(ellipse at 100% 15%,#9684bd,transparent 63%),linear-gradient(145deg,#16233e,#464570 55%,#121931);border-radius:38px;box-shadow:0 0 0 5px #33313f}
+time{display:block;font-size:58px;font-weight:200;margin:15% 0 2%}small{opacity:.75}
+section,div{display:flex;align-items:center}section{position:absolute;top:44%;right:0;touch-action:none}
+div{padding:3px;background:#1c1929;border-radius:26px;box-shadow:0 5px 16px #100c2426;z-index:1}
+button{border:0;background:transparent;color:white;font:600 13px system-ui;cursor:pointer;height:40px;padding:0 8px}button+button{width:40px;background:#ddccff;color:#291d44;border-radius:50%;font-size:22px}
+img{width:74px;margin-left:-10px;cursor:grab;-webkit-user-drag:none;user-select:none}p{font-size:13px;color:#c9bedc}
+</style>
+<main><time></time><small>Hands · 대기 모션 미리보기</small><section><div><button>뭘 더 할까요?</button><button aria-label="키보드 입력">⌨</button></div><img alt="핸즈" draggable="false"></section></main>
+<p>핸즈를 드래그하거나 눌러 보세요 · 실제 명령은 실행되지 않아요</p>
+<script>
+const q=s=>document.querySelector(s),pet=q('img'),panel=q('section'),box=q('main')
+q('time').textContent=new Date().toTimeString().slice(0,5)
+const frames=Array.from({length:13},(_,i)=>{const im=new Image;im.src='../../app/res/drawable-xxxhdpi/pocket_shy_'+String(i).padStart(2,'0')+'.png';return im})
+const seq=[0,1,2,3,4,5,6,7,8,9,10,11,12,8,7,6,7,3,2,1,0],ms=[130,75,70,70,75,105,100,350,190,45,65,45,155,340,260,145,220,120,135,135,540]
+function tick(i){pet.src=frames[seq[i]].src;setTimeout(()=>tick((i+1)%ms.length),ms[i])}tick(0)
+let down
+pet.onpointerdown=e=>{pet.setPointerCapture(e.pointerId);down=[e.clientX,e.clientY,panel.offsetLeft,panel.offsetTop]}
+pet.onpointermove=e=>{if(!down)return;let [x,y,l,t]=down;panel.style.left=Math.max(0,Math.min(box.clientWidth-panel.offsetWidth,l+e.clientX-x))+'px';panel.style.right='auto';panel.style.top=Math.max(0,Math.min(box.clientHeight-panel.offsetHeight,t+e.clientY-y))+'px'}
+pet.onpointerup=e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<5)panel.animate([{opacity:1},{opacity:0,transform:'translateX(110%)'},{opacity:0,transform:'translateX(110%)'},{opacity:1}],1300);down=null}
+pet.onpointercancel=()=>down=null
+document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{q('p').textContent=i?'키보드로 다음 명령 입력 · 미리보기':'음성으로 다음 명령 입력 · 미리보기'})
+</script></html>

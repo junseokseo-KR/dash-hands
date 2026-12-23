@@ -9,7 +9,7 @@ use std::{sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}}, thread::{self, J
 pub struct Awake { on: Arc<AtomicBool>, guard: Option<JoinHandle<()>> }
 
 /// Whether the phone's own screen is on. Android Auto's displays make `isInteractive` say yes even when it is not.
-fn interactive(env: &mut JNIEnv) -> Result<bool> {
+pub(super) fn interactive(env: &mut JNIEnv) -> Result<bool> {
     const GLOBAL: &str = "android/hardware/display/DisplayManagerGlobal";
     let displays = env.call_static_method(GLOBAL, "getInstance", format!("()L{GLOBAL};"), &[])?.l()?;
     let phone = env.call(&displays, "getRealDisplay", "(I)Landroid/view/Display;", &[0.into()])?;

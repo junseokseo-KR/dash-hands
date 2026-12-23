@@ -1,0 +1,52 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>핸즈 3D 시안</title><style>
+body{margin:0;padding:28px;background:#0e0f13;color:#f2f4f8;font-family:Pretendard,"Malgun Gothic",sans-serif}h1{font-size:26px;margin:0 0 4px}body>p{margin:0 0 20px;color:#9aa3b2}
+section{display:grid;grid-template-columns:190px repeat(3,150px) 300px;gap:16px;align-items:center;background:#181a21;border-radius:20px;padding:18px 20px;margin-bottom:16px;width:max-content}
+canvas{display:block}.icon{width:170px;height:170px;border-radius:40px}.pose{width:150px;height:150px}figure{margin:0;text-align:center;font-size:13px;color:#9aa3b2}figcaption b{color:#f2f4f8;font-size:16px;display:block}
+.map{width:300px;height:170px;border-radius:14px;position:relative;overflow:hidden;background:linear-gradient(28deg,transparent 47%,#4f607a 47.500% 51%,transparent 51.500%),linear-gradient(118deg,transparent 60%,#3c4b61 60.500% 63%,transparent 63.500%),#222a38}
+.map i{position:absolute;left:14px;top:14px;width:118px;height:142px;border-radius:10px;background:#12151c}.map i:before{content:"";position:absolute;inset:14px 12px auto;height:22px;border-radius:6px;background:#2a3140;box-shadow:0 32px #2a3140,0 64px #2a3140}.map canvas{position:absolute;left:92px;top:52px;width:74px;height:74px}
+</style><h1>핸즈 3D 시안</h1><p>왼쪽부터 앱 아이콘, 듣기, 누르기, 완료, 차 화면 위 커서</p><main></main><script>
+const F=`precision highp float;uniform vec2 R;uniform int P,M;uniform float B,Z;
+float cap(vec3 p,vec3 a,vec3 b,float r,float s){vec3 q=p-a,d=b-a;float h=clamp(dot(q,d)/dot(d,d),0.,1.);return length(q-d*h)-mix(r,s,h);}
+float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float box(vec3 p,vec3 b,float r){vec3 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
+float map(vec3 p){float d,f;
+ if(P==2){d=box(p-vec3(.04,-.2,-.05),vec3(.46,.48,.3),.27);
+  f=cap(p,vec3(-.34,.12,.2),vec3(.3,.1,.32),.155,.15);f=sm(f,cap(p,vec3(-.35,-.18,.22),vec3(.29,-.18,.34),.155,.15),.05);f=sm(f,cap(p,vec3(-.32,-.47,.2),vec3(.25,-.45,.3),.145,.135),.05);
+  d=sm(d,f,.09);return sm(d,sm(cap(p,vec3(.12,.1,0.),vec3(.0,.55,.03),.19,.17),cap(p,vec3(.0,.55,.03),vec3(-.06,.88,-.02),.17,.165),.06),.2);}
+ d=box(p-vec3(0.,-.32,0.),vec3(.5,.46,.23),.22);
+ if(P==0){f=cap(p,vec3(-.32,.05,0.),vec3(-.52,.82,.05),.17,.15);f=sm(f,cap(p,vec3(.01,.08,0.),vec3(.03,1.,.05),.17,.155),.04);f=sm(f,cap(p,vec3(.33,.03,0.),vec3(.54,.78,.05),.16,.14),.04);
+  d=sm(d,f,.16);return sm(d,sm(cap(p,vec3(-.3,-.45,.05),vec3(-.72,-.18,.12),.18,.165),cap(p,vec3(-.72,-.18,.12),vec3(-.92,.12,.14),.165,.145),.08),.18);}
+ f=sm(cap(p,vec3(-.32,.05,0.),vec3(-.34,.5,.03),.175,.165),cap(p,vec3(-.34,.5,.03),vec3(-.35,1.,-.02),.165,.15),.05);
+ float g=sm(cap(p,vec3(.02,.0,.02),vec3(.02,.24,.05),.18,.17),cap(p,vec3(.02,.24,.05),vec3(.02,.08,-.4),.17,.15),.05);
+ g=min(g,sm(cap(p,vec3(.35,-.04,.0),vec3(.35,.16,.03),.165,.16),cap(p,vec3(.35,.16,.03),vec3(.34,.0,-.38),.16,.14),.05));
+ d=sm(d,sm(f,g,.035),.12);
+ return sm(d,sm(cap(p,vec3(-.3,-.5,.05),vec3(-.66,-.26,.12),.18,.165),cap(p,vec3(-.66,-.26,.12),vec3(-.82,.02,.1),.165,.145),.08),.18);}
+mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1,0,0,0,c,s,0,-s,c);}mat3 ry(float a){float c=cos(a),s=sin(a);return mat3(c,0,-s,0,1,0,s,0,c);}mat3 rz(float a){float c=cos(a),s=sin(a);return mat3(c,s,0,-s,c,0,0,0,1);}
+float soft(vec3 r,vec3 d,float a,float b){return smoothstep(a,b,dot(r,normalize(d)));}
+vec3 env(vec3 r){vec3 c=mix(vec3(.05,.06,.1),vec3(.34,.38,.52),r.y*.5+.5);c+=1.9*soft(r,vec3(-.6,.9,.7),.86,.95);c+=vec3(.9,.5,1.)*soft(r,vec3(1.,.1,.35),.8,.95);c+=vec3(.2,.7,1.)*soft(r,vec3(-1.,-.4,.2),.78,.96);c+=.7*soft(r,vec3(.3,-.9,.5),.93,.98);return c;}
+vec3 hue(float t){return .5+.5*cos(6.283*(t+vec3(0.,.33,.67)));}
+vec3 back(vec2 u){float v=length(u-vec2(-.4,.5));if(M==0)return mix(vec3(.93,.9,1.),vec3(.62,.66,.98),smoothstep(0.,2.1,v));if(M==1)return mix(vec3(.17,.15,.25),vec3(.02,.02,.04),smoothstep(0.,1.7,v));if(M==2)return mix(vec3(.12,.05,.24),vec3(.02,.01,.06),smoothstep(0.,1.7,v));return mix(vec3(.12,.16,1.),vec3(.03,.04,.55),smoothstep(0.,2.1,v));}
+vec4 shot(vec2 u){vec3 o=vec3(u*Z,4.),r=vec3(0,0,-1);mat3 m=P==1?rz(.36)*rx(-.32)*ry(.42):P==0?rz(-.06)*rx(-.12)*ry(-.32):rz(.12)*rx(.12)*ry(-.42);
+ vec3 c=vec3(P==2?-.02:-.12,P==2?.08:.1,0.);o=o*m+c;r=r*m;float t=2.,d=1.;for(int i=0;i<90;i++){d=map(o+r*t);if(d<.001||t>7.)break;t+=d*.85;}
+ vec3 bg=back(u);if(B>.5){float s=length((u-vec2(.06,-.12))*vec2(1.,1.05));bg*=1.-.3*smoothstep(1.,.2,s)*(M==0||M==3?1.:0.);if(M==2)bg+=vec3(1.,.25,.5)*.35*smoothstep(1.1,.0,s);if(M==1)bg+=vec3(.4,.35,1.)*.13*smoothstep(1.2,.0,s);}
+ if(d>.01)return vec4(bg*B,B);
+ vec3 p=o+r*t;vec2 e=vec2(.002,0);vec3 n=normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));
+ float ao=clamp(map(p+n*.12)/.12,0.,1.)*.5+clamp(map(p+n*.3)/.3,0.,1.)*.5;
+ vec3 w=m*n,k=vec3(0,0,1),q=reflect(-k,w);float fr=pow(1.-max(w.z,0.),3.),l=max(dot(w,normalize(vec3(-.5,.8,.6))),0.);vec3 a,E=env(q);
+ if(M==0){vec3 ir=hue(.55+w.y*.28+w.x*.22+fr*.5);a=mix(vec3(.9,.9,.96),ir*.5+.55,.42)*(.42+.62*l)*mix(.55,1.,ao)+E*(.13+.5*fr)+ir*fr*.35;}
+ else if(M==1){vec3 ir=hue(.15+w.y*.35+w.x*.3+fr*.7);a=E*E*(.2+.75*fr)*mix(vec3(1.),ir*1.5,.65)+vec3(.02,.02,.035)+ir*fr*.75;a*=mix(.45,1.,ao);}
+ else if(M==2){float y=clamp(p.y*.55+.42+p.x*.12,0.,1.);a=mix(mix(vec3(.42,.13,1.),vec3(1.,.16,.5),smoothstep(0.,.55,y)),vec3(1.,.68,.25),smoothstep(.5,1.,y));a*=.62+.45*l;a+=a*(1.-ao)*.35;a+=vec3(1.,.55,.8)*fr*.75+E*(.07+.3*fr);}
+ else{a=vec3(1.,.33,.12)*(.38+.8*l)*mix(.45,1.,ao)+vec3(1.,.5,.6)*fr*.45+E*.035;}
+ a=a/(1.+max(a-.8,0.)*.7);return vec4(pow(clamp(a,0.,1.),vec3(.92)),1.);}
+void main(){vec4 s=vec4(0);for(int i=0;i<2;i++)for(int j=0;j<2;j++)s+=shot((gl_FragCoord.xy+vec2(i,j)*.5-R*.5)/R.y*2.);s*=.25;gl_FragColor=s;}`;
+const cv=document.createElement('canvas'),g=cv.getContext('webgl',{alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:true});
+const p=g.createProgram();for(const [t,s] of [[g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}'],[g.FRAGMENT_SHADER,F]]){const h=g.createShader(t);g.shaderSource(h,s);g.compileShader(h);if(!g.getShaderParameter(h,g.COMPILE_STATUS))document.body.append(g.getShaderInfoLog(h));g.attachShader(p,h)}
+g.linkProgram(p);g.useProgram(p);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.bindAttribLocation(p,0,'a');g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
+const U=n=>g.getUniformLocation(p,n);
+function draw(M,P,B,Z,size,cls){cv.width=cv.height=size;g.viewport(0,0,size,size);g.uniform2f(U('R'),size,size);g.uniform1i(U('P'),P);g.uniform1i(U('M'),M);g.uniform1f(U('B'),B);g.uniform1f(U('Z'),Z);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.TRIANGLES,0,3);
+ const c=document.createElement('canvas');c.width=c.height=size;c.className=cls;c.getContext('2d').drawImage(cv,0,0);return c}
+[['A. 펄','진주처럼 빛이 도는 흰 손'],['B. 옵시디언','검은 유리에 무지갯빛 테두리'],['C. 오로라','안에서 빛나는 젤리 손'],['D. 클레이','무광 오렌지와 코발트']].forEach(([n,t],M)=>{
+ const s=document.createElement('section'),f=(c,h)=>{const x=document.createElement('figure');x.append(c);x.insertAdjacentHTML('beforeend','<figcaption>'+h+'</figcaption>');s.append(x)};
+ f(draw(M,1,1,1.55,340,'icon'),'<b>'+n+'</b>'+t);['듣기','누르기','완료'].forEach((h,P)=>f(draw(M,P,0,1.35,300,'pose'),h));
+ const m=document.createElement('div');m.className='map';m.innerHTML='<i></i>';m.append(draw(M,1,0,1.3,148,''));s.append(m);document.querySelector('main').append(s)});
+</script></html>

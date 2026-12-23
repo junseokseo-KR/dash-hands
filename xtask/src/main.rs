@@ -5,6 +5,11 @@ use std::{env, fs, io::Write, path::{Path, PathBuf}, process::Command};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const CLASSES: &[Class] = &[
+    Class {
+        name: "Ldev/dashhands/MediaKeys;", parent: "Ljava/lang/Object;",
+        interfaces: &["Landroid/media/session/MediaSessionManager$OnMediaKeyEventDispatchedListener;"],
+        methods: &[("onMediaKeyEventDispatched", &["Landroid/view/KeyEvent;", "Ljava/lang/String;", "Landroid/media/session/MediaSession$Token;"], "V")],
+    },
     Class { name: "Ldev/dashhands/Shell;", parent: "Ljava/lang/Object;", interfaces: &[], methods: &[("main", &["[Ljava/lang/String;"], "V")] },
     Class {
         name: "Ldev/dashhands/Main;",
@@ -36,6 +41,22 @@ const CLASSES: &[Class] = &[
             ("delete", &["Landroid/net/Uri;", "Ljava/lang/String;", "[Ljava/lang/String;"], "I"),
             ("update", &["Landroid/net/Uri;", "Landroid/content/ContentValues;", "Ljava/lang/String;", "[Ljava/lang/String;"], "I"),
         ],
+    },
+    Class {
+        name: "Ldev/dashhands/Quick;", parent: "Landroid/app/Activity;",
+        interfaces: &["Landroid/view/View$OnClickListener;","Landroid/view/View$OnTouchListener;","Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;","Ljava/lang/Runnable;"],
+        methods: &[("onCreate", &["Landroid/os/Bundle;"], "V"), ("onPause",&[],"V"), ("onStop",&[],"V"), ("onClick", &["Landroid/view/View;"], "V"),
+            ("onTouch", &["Landroid/view/View;", "Landroid/view/MotionEvent;"], "Z"), ("onGlobalLayout",&[],"V"), ("run",&[],"V")],
+    },
+    Class {
+        name: "Ldev/dashhands/Follow;", parent: "Ldev/dashhands/Quick;",
+        interfaces: &[], methods: &[],
+    },
+    Class {
+        name: "Ldev/dashhands/Widget;",
+        parent: "Landroid/content/BroadcastReceiver;",
+        interfaces: &[],
+        methods: &[("onReceive", &["Landroid/content/Context;", "Landroid/content/Intent;"], "V")],
     },
     Class {
         name: "Ldev/dashhands/Boot;",
@@ -91,6 +112,18 @@ fn main() {
     let classes = dex::build("dashhands", CLASSES);
     fs::write(out.join("classes.dex"), &classes).unwrap();
     let mut zip = ZipWriter::new_append(fs::File::options().read(true).write(true).open(&raw).unwrap()).unwrap();
+    let kws = root.join("app/kws");
+    let bridge = out.join("libhands-wake.so");
+    run(Command::new(tool(format!("aarch64-linux-android33-clang{script}")))
+        .args(["-O2", "-fPIC", "-shared", "-Wl,-z,max-page-size=16384", "-Wl,--no-undefined"])
+        .arg(kws.join("wake.c")).arg("-L").arg(&kws).arg("-lsherpa-onnx-c-api").arg("-o").arg(&bridge));
+    for name in ["libc++_shared.so", "libonnxruntime.so", "libsherpa-onnx-c-api.so", "libhands-wake.so",
+                 "APACHE-2.0.txt", "ONNXRuntime.txt", "LLVM.txt", "NOTICE.txt"] {
+        let dir = if name.ends_with(".so") { "lib/arm64-v8a" } else { "assets/licenses" };
+        zip.start_file(format!("{dir}/{name}"), SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();
+        let path = if name == "libhands-wake.so" { bridge.clone() } else { kws.join(name) };
+        std::io::copy(&mut fs::File::open(path).unwrap(), &mut zip).unwrap();
+    }
     let library = fs::read(root.join("target/aarch64-linux-android").join(profile).join("libdashhands.so")).unwrap();
     for (name, bytes) in [("classes.dex", classes), ("lib/arm64-v8a/libdashhands.so", library)] {
         zip.start_file(name, SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();

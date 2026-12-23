@@ -1,11 +1,13 @@
 //! The car screen. Android Auto draws each part of it on a private display of its own. This joins them into
 //! one picture for Skydive, sends touches to the right one, and lays Hands and a line of text over them.
 
+pub(super) mod projection;
+pub(super) mod phone;
 use super::media::Video;
-use crate::{java::{self, Java}, layout::{Display, Part, Reader, SERVICE}};
+use crate::{java::{self, Java}, layout::{Display, Part, Reader, SERVICE, ACTIVE_POLL, poll_delay}};
 use jni::{JNIEnv, errors::Result, objects::{GlobalRef, JObject, JValue}, sys::jobject};
 use skydive::pointer::{Device, Key, Touch};
-use std::{collections::HashMap, ffi::c_void, process::Command, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, thread, time::{Duration, Instant}};
+use std::{collections::HashMap, ffi::c_void, process::Command, sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, thread, time::{Duration, Instant}};
 
 #[repr(C)] struct Buffer { w: i32, h: i32, stride: i32, format: i32, bits: *mut u8, reserved: [u32; 6] }
 #[link(name = "android")]
@@ -18,7 +20,9 @@ unsafe extern "C" {
 }
 
 pub fn run(command: &[&str]) -> String {
-    Command::new(command[0]).args(&command[1..]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    Command::new(command[0]).args(&command[1..]).output().map(|o| {
+        String::from_utf8(o.stdout).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+    }).unwrap_or_default()
 }
 
 // ---- layers
@@ -70,12 +74,12 @@ impl Glass {
         unsafe { ANativeWindow_setBuffersGeometry(window, w, h, 1) };
         Ok(Glass { control: env.new_global_ref(layer)?, surface: env.new_global_ref(surface)?, window })
     }
-    fn paint(&self, pixels: &[u8], w: usize) {
+    fn paint(&self, pixels: &[u8], w: usize) -> bool {
         let mut b = Buffer { w: 0, h: 0, stride: 0, format: 0, bits: std::ptr::null_mut(), reserved: [0; 6] };
         unsafe {
-            if ANativeWindow_lock(self.window, &mut b, std::ptr::null_mut()) != 0 { return }
+            if ANativeWindow_lock(self.window, &mut b, std::ptr::null_mut()) != 0 { return false }
             for (y, row) in pixels.chunks(w * 4).enumerate().take(b.h as usize) { std::ptr::copy_nonoverlapping(row.as_ptr(), b.bits.add(y * b.stride as usize * 4), row.len().min(b.stride as usize * 4)) }
-            ANativeWindow_unlockAndPost(self.window);
+            ANativeWindow_unlockAndPost(self.window)==0
         }
     }
     fn drop(self, env: &mut JNIEnv) {
@@ -126,9 +130,9 @@ fn picture(index: usize) -> Vec<u8> {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mood { Hidden, Listen, Move, Press, Cheer }
+pub enum Mood { Hidden, Listen, Move, Press, Cheer, Leave }
 
-struct Hands { mood: Mood, from: (f32, f32), to: (f32, f32), start: Instant, time: Duration, pressed: Option<Instant>, cheer: Option<Instant> }
+struct Hands { mood: Mood, from: (f32, f32), to: (f32, f32), start: Instant, time: Duration, pressed: Option<Instant>, cheer: Option<Instant>, return_to: Option<(f32, f32)>, diameter: Option<f32>, pose_epoch:u64, first_frame: Option<std::sync::mpsc::Sender<()>> }
 impl Hands {
     fn place(&self) -> (f32, f32) {
         if self.time.is_zero() { return self.to }
@@ -143,16 +147,47 @@ struct Inner {
     hands: Hands, text: Option<(String, Instant)>, changed: bool, down: Option<(Part, i64)>,
 }
 
-pub struct Car { pub width: i32, pub height: i32, inner: Mutex<Inner>, root: GlobalRef, virtual_display: GlobalRef, input: GlobalRef, windows: GlobalRef, alive: AtomicBool }
+#[derive(Default)]
+struct Layout {
+    reader: Reader,
+    windows: String,
+    displays: Vec<Display>,
+    settling: u8,
+    checked: Option<Instant>,
+}
 
-/// The size of the car screen, or None when no car is connected.
-pub fn size() -> Option<(i32, i32)> {
+pub struct Car {
+    pub phone: bool,
+    pub confirmation: Mutex<crate::layout::Confirmation>,
+    pub width: i32, pub height: i32, inner: Mutex<Inner>, root: GlobalRef, virtual_display: GlobalRef,
+    input: GlobalRef, windows: GlobalRef, alive: AtomicBool,
+    layout: Mutex<Layout>, active: AtomicBool, wake: Condvar, redraw: Condvar,
+}
+
+pub struct Probe { pub size: (i32, i32), dump: String, at: Instant, pub phone: bool }
+
+impl Probe {
+    pub fn phone() -> Option<Self> {
+        if !phone::unlocked() { return None }
+        Some(Self { size:phone::phone_size()?, dump:String::new(), at:Instant::now(), phone:true })
+    }
+    pub fn can_listen(&self) -> bool {
+        crate::wake::available(&self.dump)
+    }
+}
+
+/// Reuse the windows that supplied the dimensions for the initial picture only.
+pub fn probe() -> Option<Probe> {
+    static READER: std::sync::OnceLock<Reader> = std::sync::OnceLock::new();
+    let at = Instant::now();
     let dump = run(&["dumpsys", "activity", "service", SERVICE]);
-    let reader = Reader::default();
+    let reader = READER.get_or_init(Reader::default);
     let shown = reader.shown(&dump);
     let size = (shown.iter().map(|r| r.right).max()?, shown.iter().map(|r| r.bottom).max()?);
-    (size.0 > 0 && size.1 > 0).then_some(size)
+    (size.0 > 0 && size.1 > 0).then_some(Probe { size, dump, at, phone:false })
 }
+
+pub fn displays() -> String { run(&["dumpsys", "display"]) }
 
 const CAPTION: (i32, i32) = (1100, 172);
 pub static LOOK: Mutex<Option<crate::look::Look>> = Mutex::new(None);
@@ -162,7 +197,8 @@ const HANDS: f32 = 105. / 480.;
 
 impl Car {
     /// `picture` receives the car screen, scaled to `w` by `h`.
-    pub fn open(video: &Video, w: i32, h: i32, (width, height): (i32, i32)) -> Option<Arc<Car>> {
+    pub fn open(video: &Video, w: i32, h: i32, probe: Probe, snapshot: thread::JoinHandle<String>) -> Option<Arc<Car>> {
+        let (width, height) = probe.size;
         let window = video.window;
         let car = java::attached("car screen", |env| {
             let surface = unsafe { JObject::from_raw(ANativeWindow_toSurface(env.get_raw().cast(), window)) };
@@ -187,12 +223,21 @@ impl Car {
             let windows = env.call_static_method("android/view/IWindowManager$Stub", "asInterface", "(Landroid/os/IBinder;)Landroid/view/IWindowManager;", &[(&binder).into()])?.l()?;
             let now = Instant::now();
             let middle = (width as f32 / 2., height as f32 * 0.55);
-            Ok(Car { width, height, root: env.new_global_ref(root)?, virtual_display: env.new_global_ref(display)?, input: env.new_global_ref(input)?, windows: env.new_global_ref(windows)?,
+            Ok(Car { phone:probe.phone, width, height, root: env.new_global_ref(root)?, virtual_display: env.new_global_ref(display)?, input: env.new_global_ref(input)?, windows: env.new_global_ref(windows)?,
+                confirmation: Mutex::default(), layout: Mutex::default(), active: AtomicBool::new(false), wake: Condvar::new(), redraw: Condvar::new(),
                 alive: AtomicBool::new(true), inner: Mutex::new(Inner { parts: Vec::new(), glasses: HashMap::new(), caption: None, mirrors: Vec::new(), text: None, changed: false, down: None,
-                    hands: Hands { mood: Mood::Hidden, from: middle, to: middle, start: now, time: Duration::ZERO, pressed: None, cheer: None } }) })
+                    hands: Hands { mood: Mood::Hidden, from: middle, to: middle, start: now, time: Duration::ZERO, pressed: None, cheer: None, return_to: None, diameter:None, pose_epoch:0, first_frame:None } }) })
         })?;
         let car = Arc::new(car);
-        car.follow();
+        if probe.phone {
+            let part=Part { name:"Phone".into(),display:0,left:0,top:0,w:width,h:height,
+                shown:crate::layout::Rect{left:0,top:0,right:width,bottom:height} };
+            if java::attached("phone display",|env|car.arrange(env,vec![part])).is_none()
+                || car.inner.lock().unwrap().mirrors.is_empty() {
+                car.close();
+                return None
+            }
+        } else { car.follow(probe, snapshot.join().ok()?); }
         let animated = car.clone();
         thread::spawn(move || animated.animate());
         Some(car)
@@ -200,6 +245,8 @@ impl Car {
 
     pub fn close(&self) {
         self.alive.store(false, Relaxed);
+        self.wake.notify_one();
+        self.redraw.notify_one();
         java::attached("close car screen", |env| {
             let mut inner = self.inner.lock().unwrap();
             for (_, glass) in inner.glasses.drain() { glass.drop(env) }
@@ -210,24 +257,89 @@ impl Car {
         });
     }
 
-    /// Android Auto opens and closes displays all the time. Looks for changes until the car is closed.
-    fn follow(self: &Arc<Self>) {
-        let reader = Reader::default();
-        let look = move |car: &Car, state: &mut (String, Vec<Display>, u32)| {
+    // Never hold the drawing lock during a dump. Recheck on input if the observer was idle.
+    fn refresh(&self, layout: &mut Layout) {
+        // Both snapshots are needed on startup and during display transitions.
+        let (dump, snapshot) = thread::scope(|scope| {
+            let pending = (layout.settling > 0 || layout.windows.is_empty()).then(|| scope.spawn(displays));
             let dump = run(&["dumpsys", "activity", "service", SERVICE]);
-            let line = reader.windows(&dump).unwrap_or("").to_string();
-            // A covered display switches off a moment after the new one appears, so look again for a while.
-            if line != state.0 { state.2 = 6 }
-            if state.2 > 0 { state.2 -= 1; state.1 = reader.displays(&run(&["dumpsys", "display"])) }
-            let (parts, whole) = reader.parts(&dump, &state.1);
-            state.0 = line;
-            if !whole { state.2 = state.2.max(1) }
-            java::attached("layout", |env| car.arrange(env, parts));
-        };
-        let mut state = (String::new(), Vec::new(), 0);
-        look(self, &mut state);
+            (dump, pending.map(|job| job.join().unwrap()))
+        });
+        self.apply_snapshot(layout, dump, snapshot);
+    }
+
+    fn apply_snapshot(&self, layout: &mut Layout, dump: String, snapshot: Option<String>) {
+        let line = layout.reader.windows(&dump).unwrap_or("");
+        if line != layout.windows {
+            layout.windows.clear();
+            layout.windows.push_str(line);
+            // A covered display switches off a moment after the new one appears.
+            layout.settling = 6;
+        }
+        if layout.settling > 0 {
+            layout.settling -= 1;
+            layout.displays = layout.reader.displays(&snapshot.unwrap_or_else(displays));
+        }
+        let (parts, whole) = layout.reader.parts(&dump, &layout.displays);
+        if !whole { layout.settling = layout.settling.max(1) }
+        let ready = whole && !parts.is_empty();
+        let visible = crate::layout::Destination::visible(&parts);
+        let applied = java::attached("layout", |env| self.arrange(env, parts)).is_some();
+        layout.checked = (ready && applied).then(Instant::now);
+        self.confirmation.lock().unwrap().observe(visible.filter(|_| ready && applied));
+    }
+
+    fn before_input(&self) -> bool {
+        if self.phone {
+            self.end_thought();
+            return self.alive.load(Relaxed) && self.phone_ready()
+        }
+        let mut layout = self.layout.lock().unwrap();
+        if layout.checked.is_none_or(|at| at.elapsed() >= ACTIVE_POLL) { self.refresh(&mut layout) }
+        self.active.store(true, Relaxed);
+        self.wake.notify_one();
+        layout.checked.is_some() && self.alive.load(Relaxed)
+    }
+
+    // Query the window service directly for each outgoing frame. KeyguardManager
+    // itself needs an application runtime unavailable to app_process on Android 17.
+    pub fn phone_unlocked(&self) -> bool {
+        java::attached("phone lock", |env| {
+            if !super::power::interactive(env)? { return Ok(false) }
+            env.call_method(self.windows.as_obj(), "isKeyguardLocked", "()Z", &[])?.z().map(|locked| !locked)
+        }).unwrap_or_else(phone::unlocked)
+    }
+
+    pub fn phone_ready(&self) -> bool {
+        self.phone_unlocked() && phone::phone_size() == Some((self.width, self.height))
+    }
+
+    fn cursor_size(&self)->f32 {
+        if self.phone {self.width.min(self.height) as f32 * 0.36} else {self.height as f32 * HANDS}
+    }
+
+    fn follow(self: &Arc<Self>, probe: Probe, snapshot: String) {
+        {
+            let mut layout = self.layout.lock().unwrap();
+            if probe.at.elapsed() < ACTIVE_POLL {
+                self.apply_snapshot(&mut layout, probe.dump, Some(snapshot));
+                layout.checked = layout.checked.map(|_| probe.at);
+            } else {
+                self.refresh(&mut layout);
+            }
+        }
         let car = self.clone();
-        thread::spawn(move || while car.alive.load(Relaxed) { thread::sleep(Duration::from_millis(300)); look(&car, &mut state) });
+        thread::spawn(move || {
+            let mut layout = car.layout.lock().unwrap();
+            let mut last_action = Instant::now();
+            while car.alive.load(Relaxed) {
+                if car.active.swap(false, Relaxed) { last_action = Instant::now() }
+                let wait = poll_delay(layout.settling > 0, last_action.elapsed(), layout.checked.map_or(Duration::ZERO, |at| at.elapsed()));
+                let (guard, timeout) = car.wake.wait_timeout(layout, wait).unwrap();
+                layout = guard;
+                if timeout.timed_out() && car.alive.load(Relaxed) { car.refresh(&mut layout) }
+            }
+        });
     }
 
     fn arrange(&self, env: &mut JNIEnv, parts: Vec<Part>) -> Result<()> {
@@ -256,7 +368,7 @@ impl Car {
         for display in gone { if let Some(glass) = inner.glasses.remove(&display) { glass.drop(env) } }
         for part in &parts { if !inner.glasses.contains_key(&part.display) {
             let glass = Glass::new(env, "Dashhands cursor", part.display, hands::SIZE as i32, hands::SIZE as i32)?;
-            let scale = self.height as f32 * HANDS / hands::SIZE as f32;
+            let scale = self.cursor_size() / hands::SIZE as f32;
             let mut c = Change::new(env)?;
             c.set("setScale", "FF", glass.control.as_obj(), &[scale.into(), scale.into()])?;
             c.apply()?;
@@ -265,6 +377,7 @@ impl Car {
         crate::log(&format!("car screen: {}", parts.iter().map(|p| format!("{}#{} {:?}", p.name, p.display, (p.shown.left, p.shown.top, p.shown.right, p.shown.bottom))).collect::<Vec<_>>().join(", ")));
         inner.parts = parts;
         inner.changed = true;
+        self.redraw.notify_one();
         let text = inner.text.clone();
         self.write(env, &mut inner, text.as_ref().map(|t| t.0.as_str()))
     }
@@ -272,10 +385,46 @@ impl Car {
     /// True once after the windows have changed.
     pub fn changed(&self) -> bool { std::mem::take(&mut self.inner.lock().unwrap().changed) }
 
+    // Seed only the visual cursor, before its first visible frame. Never inject input.
+    pub fn resume_phone(&self, (x,y): (f32,f32), diameter:i32, pose_epoch:u64, ready:std::sync::mpsc::Sender<()>) {
+        if !self.phone || !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y) { return }
+        let mut inner = self.inner.lock().unwrap();
+        let h = &mut inner.hands;
+        h.from = (x,y);
+        h.to = (x,y);
+        h.diameter = Some(if diameter > 0 { diameter.min(self.width.min(self.height)) as f32 } else { self.cursor_size() });
+        h.first_frame = Some(ready);
+        h.pose_epoch=pose_epoch;
+        h.mood = Mood::Listen;
+        self.redraw.notify_one();
+    }
+
+    pub fn end_thought(&self) {
+        self.inner.lock().unwrap().hands.pose_epoch = 0;
+    }
+
     pub fn mood(&self, mood: Mood) {
         let mut inner = self.inner.lock().unwrap();
         inner.hands.mood = mood;
+        self.redraw.notify_one();
+        if matches!(mood, Mood::Cheer | Mood::Leave) { inner.hands.pressed = None }
         if mood == Mood::Cheer { inner.hands.cheer = Some(Instant::now()) }
+    }
+
+    // The widget's center is already in physical display pixels. This is a
+    // visual destination only and never changes the pointer or injects a tap.
+    pub fn leave_phone(&self, origin: Option<(f32, f32)>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.hands.return_to = origin.filter(|&(x,y)| self.phone &&
+            (0.0..self.width as f32).contains(&x) && (0.0..self.height as f32).contains(&y));
+        inner.hands.pressed = None;
+        inner.hands.mood = Mood::Leave;
+        self.redraw.notify_one();
+    }
+
+    pub fn cheer_left(&self) -> Duration {
+        self.inner.lock().unwrap().hands.cheer.map_or(Duration::ZERO, |start|
+            Duration::from_millis(hands::greeting::Clip::CatchBreath.duration()).saturating_sub(start.elapsed()))
     }
 
     /// Shows a line at the bottom of the largest part for a while, or takes it away.
@@ -293,7 +442,7 @@ impl Car {
         let (Some(text), Some(part)) = (text, part) else { return Ok(()) };
         if inner.caption.is_none() { inner.caption = Some((part.display, Glass::new(env, "Dashhands text", part.display, CAPTION.0, CAPTION.1)?)) }
         let glass = &inner.caption.as_ref().unwrap().1;
-        let scale = self.height as f32 / 480. * look().points as f32 / 40.;
+        let scale = (if self.phone { self.width.min(self.height) as f32 / 830. } else { self.height as f32 / 480. }) * look().points as f32 / 40.;
         let room = (part.shown.right - part.shown.left) as f32 * 0.97 / scale;
         glass.paint(&super::text::draw(text, CAPTION.0 as usize, CAPTION.1 as usize, room, look()), CAPTION.0 as usize);
         let mut c = Change::new(env)?;
@@ -306,45 +455,96 @@ impl Car {
 
     fn animate(&self) {
         java::attached("cursor", |env| {
-            let (mut sprite, mut shown, mut last) = (usize::MAX, HashMap::<i32, (usize, i32, i32, bool)>::new(), Mood::Hidden);
-            let (mut kind, mut frame, begun, mut turned) = (Mood::Listen, 0usize, Instant::now(), Instant::now());
-            let mut pixels = Vec::new();
+            use hands::greeting::Clip;
+            let mut shown = HashMap::<i32, (usize, i32, i32, bool, u32)>::new();
+            let (mut kind, mut turned, mut entering) = (Mood::Hidden, Instant::now(), false);
+            // Decode a visible pose at most once per session. The cache dies with this thread.
+            let mut poses = HashMap::new();
+            let mut delay = Duration::from_millis(16);
             while self.alive.load(Relaxed) {
-                thread::sleep(Duration::from_millis(16));
-                let mut inner = self.inner.lock().unwrap();
+                let (mut inner, _) = self.redraw.wait_timeout(self.inner.lock().unwrap(), delay).unwrap();
+                if !self.alive.load(Relaxed) { break }
                 if inner.text.as_ref().is_some_and(|t| t.1 < Instant::now()) { inner.text = None; env.with_local_frame(16, |env| self.write(env, &mut inner, None))? }
                 let h = &mut inner.hands;
-                if h.cheer.is_some_and(|c| c.elapsed() > Duration::from_millis(900)) { h.cheer = None; if h.mood == Mood::Cheer { h.mood = Mood::Listen } }
-                let mood = if h.pressed.is_some_and(|p| p.elapsed() < Duration::from_millis(260)) { Mood::Press } else if h.mood == Mood::Press { Mood::Move } else { h.mood };
-                if mood != Mood::Hidden && mood != kind && turned.elapsed() > Duration::from_millis(80) { kind = mood; frame = 0; turned = Instant::now() }
-                if last == Mood::Hidden && mood != last { kind = mood }
-                last = mood;
-                // One new picture every other round.
-                let step = (turned.elapsed().as_millis() as usize / 16).min(hands::STEPS - 1);
-                let steps = |group: usize| hands::WAVE + group * hands::STEPS + step;
-                let next = match kind {
-                    Mood::Move => steps(0), Mood::Press => steps(1), Mood::Cheer => steps(2),
-                    _ if frame == 0 && step < hands::STEPS - 1 => steps(3),
-                    _ => { frame = 1; (begun.elapsed().as_millis() / 90) as usize % hands::WAVE }
+                if h.cheer.is_some_and(|c| c.elapsed().as_millis() >= Clip::CatchBreath.duration() as u128) {
+                    h.cheer = None;
+                    if h.mood == Mood::Cheer { h.mood = Mood::Listen }
+                }
+                let mood = if h.pressed.is_some_and(|p| p.elapsed() < Duration::from_millis(260)) { Mood::Press }
+                    else if h.mood == Mood::Press { Mood::Move } else { h.mood };
+                if mood != kind {
+                    entering = h.diameter.is_none() && kind == Mood::Hidden && mood == Mood::Listen;
+                    kind = mood;
+                    turned = Instant::now();
+                }
+                let ms = turned.elapsed().as_millis() as u64;
+                let step = (ms as usize / 16).min(hands::STEPS - 1);
+                let moving = h.start.elapsed() < h.time;
+                // Keep the full-body pose at the end of the wave. Only the
+                // normal non-widget farewell dives behind an imaginary ledge.
+                const WAVE_MS: u64 = 360;
+                let destination = h.return_to.filter(|_| kind == Mood::Leave);
+                let (sprite, wait) = match kind {
+                    Mood::Hidden => (0, 90),
+                    Mood::Move => (hands::WAVE + step, if !moving && step == hands::STEPS - 1 { 90 } else { 16 }),
+                    Mood::Press => (hands::WAVE + hands::STEPS + step, 16),
+                    Mood::Cheer => Clip::CatchBreath.sample(h.cheer.map_or(ms, |c| c.elapsed().as_millis() as u64)),
+                    Mood::Leave if destination.is_some() && ms >= WAVE_MS =>
+                        (Clip::Leave.sample(Clip::wave_start_ms() + WAVE_MS).0, 16),
+                    Mood::Leave => Clip::Leave.sample(Clip::wave_start_ms() + ms),
+                    Mood::Listen if entering && ms < Clip::Enter.duration() => Clip::Enter.sample(ms),
+                    // Match the widget during the handoff, then ponder until
+                    // the first input, without delaying the pointer.
+                    Mood::Listen if h.pose_epoch>0 && ms < 100 => {
+                        let (frame, wait) = hands::greeting::pocket_pose((super::media::now() as u64 / 1000).saturating_sub(h.pose_epoch));
+                        (frame, wait.min(100 - ms))
+                    }
+                    Mood::Listen if h.pose_epoch>0 => Clip::Think.sample(ms - 100),
+                    Mood::Listen => Clip::Listen.sample(if entering { ms - Clip::Enter.duration() } else { ms }),
                 };
-                if next != sprite { sprite = next; pixels = picture(next) }
+                delay = Duration::from_millis(wait);
                 let (x, y) = h.place();
-                let bounce = match kind { Mood::Cheer => (h.cheer.map_or(0., |c| c.elapsed().as_secs_f32() * 7.).sin().abs()) * 10., _ => 0. } * self.height as f32 / 480.;
-                let unit = self.height as f32 * HANDS / hands::SPAN;
+                let diameter = h.diameter.unwrap_or_else(|| self.cursor_size());
+                let unit = diameter / hands::SPAN;
                 let (tx, ty) = hands::tip();
-                let half = self.height as f32 * HANDS / 2.;
-                let (left, top) = (x - tx * unit - half, y + ty * unit - half - bounce);
-                let parts = inner.parts.clone();
+                let half = diameter / 2.;
+                // Only the moving cursor tracks the fingertip. Keep the greeting clear of the screen edges.
+                let (mut left, mut top) = if matches!(kind, Mood::Listen | Mood::Cheer | Mood::Leave) {
+                    ((x - half).clamp(0., (self.width as f32 - 2. * half).max(0.)),
+                     (y - half).clamp(0., self.height as f32 - 2. * half))
+                } else { (x - tx * unit - half, y + ty * unit - half) };
+                let mut radius = half;
+                if let Some((target_x, target_y)) = destination && ms >= WAVE_MS {
+                    let elapsed = (ms - WAVE_MS) as f32;
+                    let smooth = |t: f32| { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) };
+                    let t = smooth(elapsed / 460.);
+                    let tuck = smooth((elapsed - 460.) / 150.);
+                    radius *= (1. - 0.62 * t) * (1. - 0.98 * tuck);
+                    let (cx, cy) = (left + half, top + half);
+                    let lift = (half * 0.72).min(cy.min(target_y) * 0.5);
+                    left = cx + (target_x - cx) * t - radius;
+                    top = cy + (target_y - cy) * t - lift * 4. * t * (1. - t) - radius;
+                }
+                let scale = 2. * radius / hands::SIZE as f32;
+                let parts = &inner.parts;
                 env.with_local_frame(16, |env| {
-                    for part in &parts {
+                    for part in parts {
                         let Some(glass) = inner.glasses.get(&part.display) else { continue };
                         let s = part.shown;
-                        let seen = mood != Mood::Hidden && left + 2. * half > s.left as f32 && left < s.right as f32 && top + 2. * half > s.top as f32 && top < s.bottom as f32;
-                        let now = (sprite, left as i32, top as i32, seen);
+                        let seen = mood != Mood::Hidden && left + 2. * radius > s.left as f32 && left < s.right as f32 && top + 2. * radius > s.top as f32 && top < s.bottom as f32;
+                        let now = (sprite, left as i32, top as i32, seen, scale.to_bits());
                         let old = shown.insert(part.display, now);
                         if old == Some(now) || (!seen && old.is_some_and(|o| !o.3)) { continue }
-                        if seen && old.is_none_or(|o| o.0 != sprite || !o.3) { glass.paint(&pixels, hands::SIZE) }
+                        if seen && old.is_none_or(|o| o.0 != sprite || !o.3) {
+                            if !glass.paint(poses.entry(sprite).or_insert_with(|| picture(sprite)), hands::SIZE) {
+                                shown.remove(&part.display);
+                                continue
+                            }
+                        }
                         let mut c = Change::new(env)?;
+                        if old.is_some_and(|o| o.4 != now.4 || !o.3) || old.is_none() {
+                            c.set("setScale", "FF", glass.control.as_obj(), &[scale.into(), scale.into()])?;
+                        }
                         c.place(glass.control.as_obj(), left - part.left as f32, top - part.top as f32)?;
                         if old.is_none_or(|o| o.3 != seen) { c.show(glass.control.as_obj(), seen)? }
                         c.apply()?;
@@ -352,6 +552,9 @@ impl Car {
                     Ok::<(), jni::errors::Error>(())
                 })?;
                 shown.retain(|d, _| parts.iter().any(|p| p.display == *d));
+                if shown.get(&0).is_some_and(|s|s.3) && let Some(ready)=inner.hands.first_frame.take(){
+                    let _=ready.send(());
+                }
             }
             Ok(())
         });
@@ -365,9 +568,12 @@ impl Car {
 
 impl Device for &Car {
     fn touch(&mut self, kind: Touch, x: f32, y: f32) -> bool {
+        if kind == Touch::Down && !self.before_input() { return false }
         let now = super::media::now() / 1000;
         let mut inner = self.inner.lock().unwrap();
         if kind == Touch::Down {
+            if inner.changed { return false }
+            self.redraw.notify_one();
             inner.down = inner.parts.iter().find(|p| p.shown.has(x, y)).cloned().map(|p| (p, now));
             inner.hands.pressed = Some(Instant::now());
         } else if kind == Touch::Move { inner.hands.pressed = Some(Instant::now()); if inner.hands.time.is_zero() || inner.hands.to != (x, y) { inner.hands.to = (x, y); inner.hands.time = Duration::ZERO } }
@@ -388,7 +594,11 @@ impl Device for &Car {
 
     /// Keys go to the largest part, which is the app in front.
     fn key(&mut self, key: Key) -> bool {
-        let Some(display) = self.inner.lock().unwrap().parts.iter().max_by_key(|p| p.shown.area()).map(|p| p.display) else { return false };
+        if !self.before_input() { return false }
+        let inner = self.inner.lock().unwrap();
+        if inner.changed { return false }
+        let Some(display) = inner.parts.iter().max_by_key(|p| p.shown.area()).map(|p| p.display) else { return false };
+        drop(inner);
         let code = match key { Key::Back => 4, Key::Up => 19, Key::Down => 20, Key::Left => 21, Key::Right => 22, Key::Enter => 66, Key::Tab => 61 };
         java::attached("key", |env| {
             let now = super::media::now() / 1000;
@@ -401,16 +611,22 @@ impl Device for &Car {
     }
 
     // A desktop shortcut has no reliable vehicle equivalent. The model must click the visible launcher.
-    fn home(&mut self) -> bool { false }
+    fn home(&mut self) -> bool {
+        self.phone && self.before_input() && Command::new("input").args(["-d","0","keyevent","KEYCODE_HOME"]).status().is_ok_and(|s|s.success())
+    }
 
     fn aim(&mut self, x: f32, y: f32) {
+        self.active.store(true, Relaxed);
+        self.wake.notify_one();
         let mut inner = self.inner.lock().unwrap();
+        self.redraw.notify_one();
         let h = &mut inner.hands;
         let from = h.place();
         let far = ((x - from.0).powi(2) + (y - from.1).powi(2)).sqrt() / self.height as f32;
         (h.from, h.to, h.start) = (from, (x, y), Instant::now());
-        h.time = if far < 0.01 { Duration::ZERO } else { Duration::from_millis((70. + far * 130.).min(240.) as u64) };
+        h.time = if far < 0.01 { Duration::ZERO } else { Duration::from_millis((35. + far * 60.).min(105.) as u64) };
         h.mood = Mood::Move;
+        h.pose_epoch = 0;
     }
     fn travel(&self) -> Duration { let inner = self.inner.lock().unwrap(); inner.hands.time.saturating_sub(inner.hands.start.elapsed()) }
 }

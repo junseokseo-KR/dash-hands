@@ -3,6 +3,110 @@
 
 use regex_lite::Regex;
 use std::collections::HashSet;
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Destination { Launcher, Dashboard }
+
+impl Destination {
+    // Only a complete, single-destination request. Never infer completion from a keyword.
+    pub fn requested(task: &str) -> Option<Self> {
+        if task.is_empty() || task.len() > 256 { return None }
+        let compact: String = task.chars().filter(|c| !c.is_whitespace()).collect();
+        let text = compact.trim_end_matches(['.', '!']);
+        let text = text.strip_prefix("안드로이드오토").unwrap_or(text);
+        for (prefix, goal) in [("앱목록", Self::Launcher), ("앱런처", Self::Launcher),
+                               ("대시보드", Self::Dashboard), ("분할화면", Self::Dashboard)] {
+            let Some(rest) = text.strip_prefix(prefix) else { continue };
+            let rest = rest.strip_suffix("주세요").or_else(|| rest.strip_suffix('줘')).unwrap_or(rest);
+            let verb = rest.strip_prefix(['을', '를']).unwrap_or(rest);
+            let direction = rest.strip_prefix("으로").or_else(|| rest.strip_prefix('로')).unwrap_or(rest);
+            if matches!(verb, "열어" | "보여" | "띄워") || matches!(direction, "돌아가" | "가" | "이동해" | "전환해") {
+                return Some(goal)
+            }
+        }
+        None
+    }
+
+    pub fn visible(parts: &[Part]) -> Option<Self> {
+        let has = |name: &str| parts.iter().any(|p| p.name == name);
+        match (has("GhAppLauncherService"), has("Dashboard")) {
+            (true, false) => Some(Self::Launcher),
+            (false, true) if has("TemplateNavigationService") => Some(Self::Dashboard),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Confirmation {
+    current: Option<Destination>,
+    target: Option<Destination>,
+    samples: u8,
+    armed: bool,
+}
+impl Confirmation {
+    pub fn watch(&mut self, target: Option<Destination>) {
+        self.target = target.filter(|goal| self.current.is_some_and(|now| now != *goal));
+        self.armed = false;
+        self.samples = 0;
+    }
+    pub fn clicked(&mut self) { self.armed = true; self.samples = 0 }
+    pub fn observe(&mut self, current: Option<Destination>) {
+        self.current = current;
+        self.samples = if self.armed && current.is_some() && current == self.target { self.samples.saturating_add(1) } else { 0 };
+    }
+    pub fn reached(&self) -> bool { self.samples >= 2 }
+}
+
+#[test]
+fn only_confirm_simple_navigation_after_two_post_click_samples() {
+    use Destination::*;
+    assert_eq!(Destination::requested("안드로이드 오토 앱 목록 열어 줘."), Some(Launcher));
+    assert_eq!(Destination::requested("대시보드로 돌아가 주세요"), Some(Dashboard));
+    for text in ["", "앱 목록 열고 음악 틀어", "대시보드 열어 줘. 그 다음 지도 켜", "앱 목록 열지 마"] {
+        assert_eq!(Destination::requested(text), None);
+    }
+    let mut c = Confirmation::default();
+    c.observe(Some(Dashboard));
+    c.watch(Some(Launcher));
+    c.observe(Some(Launcher));
+    c.observe(Some(Launcher));
+    assert!(!c.reached());
+    c.clicked();
+    c.observe(Some(Launcher));
+    assert!(!c.reached());
+    c.observe(None);
+    c.observe(Some(Launcher));
+    assert!(!c.reached());
+    c.observe(Some(Launcher));
+    assert!(c.reached());
+    c.watch(Some(Launcher));
+    c.clicked();
+    c.observe(Some(Launcher));
+    c.observe(Some(Launcher));
+    assert!(!c.reached());
+}
+
+pub(crate) const ACTIVE_POLL: Duration = Duration::from_millis(300);
+const IDLE_POLL: Duration = Duration::from_millis(1200);
+
+pub(crate) fn poll_delay(settling: bool, idle: Duration, age: Duration) -> Duration {
+    let interval = if settling || idle < Duration::from_secs(2) { ACTIVE_POLL } else { IDLE_POLL };
+    interval.saturating_sub(age)
+}
+
+#[cfg(test)]
+#[test]
+fn idle_observer_wakes_for_input() {
+    let idle = Duration::from_secs(3);
+    assert_eq!(poll_delay(false, idle, Duration::ZERO), IDLE_POLL);
+    assert_eq!(poll_delay(true, idle, Duration::ZERO), ACTIVE_POLL);
+    assert_eq!(poll_delay(false, Duration::ZERO, IDLE_POLL), Duration::ZERO);
+    assert_eq!(poll_delay(false, Duration::ZERO, Duration::from_millis(100)), Duration::from_millis(200));
+}
+
+
 
 pub const SERVICE: &str = "com.google.android.projection.gearhead/com.google.android.apps.auto.carservice.service.impl.GearheadCarStartupService";
 
@@ -103,6 +207,13 @@ mod tests {
         assert_eq!(ids[0], ("GhFacetBar", 9, 0, 96));
         assert_eq!((ids[1].0, ids[1].1), ("Dashboard", 10));
         assert_eq!(ids[2], ("TemplateNavigationService", 12, 0, 1280));
+        assert_eq!(Destination::visible(&parts), Some(Destination::Dashboard));
+        assert_eq!(Destination::visible(&parts[..2]), None);
+        let mut transition = parts;
+        transition[2].name = "GhAppLauncherService".into();
+        assert_eq!(Destination::visible(&transition), None);
+        transition.remove(1);
+        assert_eq!(Destination::visible(&transition), Some(Destination::Launcher));
         assert!(!reader.parts(dump, &displays[..1]).1);
     }
 }

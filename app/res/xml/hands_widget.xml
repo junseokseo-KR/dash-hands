@@ -1,0 +1,6 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="120dp" android:minHeight="54dp"
+    android:targetCellWidth="2" android:targetCellHeight="1"
+    android:resizeMode="horizontal" android:widgetCategory="home_screen"
+    android:initialLayout="@layout/hands_widget" android:previewLayout="@layout/hands_widget"
+    android:updatePeriodMillis="0"/>

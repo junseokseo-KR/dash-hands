@@ -1,0 +1,42 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>핸즈: 물방울, 저요, 주먹</title><style>
+body{margin:0;padding:28px;background:#f4f4f2;color:#17181c;font-family:Pretendard,"Malgun Gothic",sans-serif}h1{font-size:26px;margin:0 0 4px}body>p{margin:0 0 20px;color:#6a6d75}
+main{display:grid;grid-template-columns:repeat(3,280px);gap:18px}section{background:#fff;border-radius:24px;padding:20px}h2{font-size:18px;margin:14px 0 2px}section p{margin:0 0 14px;font-size:14px;color:#6a6d75}
+canvas{display:block}.icon{width:240px;height:240px;border-radius:55px}.row{display:flex;gap:14px;align-items:center}.small{width:56px;height:56px;border-radius:13px}
+.map{flex:1;height:84px;border-radius:14px;position:relative;overflow:hidden;background:linear-gradient(28deg,transparent 46%,#4f607a 47% 52%,transparent 53%),linear-gradient(118deg,transparent 60%,#3c4b61 61% 64%,transparent 65%),#222a38}.map canvas{position:absolute;left:78px;top:8px;width:68px;height:68px}
+</style><h1>핸즈: 물방울, 저요, 주먹</h1><p>큰 그림은 앱 아이콘, 아래는 작은 아이콘과 차 화면 위 커서입니다.</p><main></main><script>
+const F=`precision highp float;uniform vec2 R;uniform int S;uniform float B,Z;uniform vec3 A,D,G,H;
+float cap(vec3 p,vec2 a,vec2 b,float r,float s){vec3 q=p-vec3(a,0.),d=vec3(b-a,0.);float h=clamp(dot(q,d)/dot(d,d),0.,1.);return length(q-d*h)-mix(r,s,h);}
+float ell(vec3 p,vec3 r){float k=length(p/r),j=length(p/(r*r));return k*(k-1.)/j;}
+float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*h*k/6.;}
+vec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float mitt(vec3 p){float d=sm(ell(p-vec3(.06,.2,0.),vec3(.47,.6,.36)),ell(p-vec3(.04,-.3,0.),vec3(.42,.42,.34)),.5);return sm(d,cap(p,vec2(-.2,-.2),vec2(-.6,.12),.2,.19),.34);}
+float map(vec3 p){float d;
+ if(S==0){d=ell(p-vec3(.1,-.12,0.),vec3(.62,.6,.44));return sm(d,cap(p,vec2(-.1,.05),vec2(-.56,.5),.44,.15),.5);}
+ if(S==1){d=ell(p-vec3(.1,-.16,0.),vec3(.62,.56,.44));d=sm(d,cap(p,vec2(-.12,.02),vec2(-.42,.42),.4,.2),.45);return sm(d,cap(p,vec2(-.42,.42),vec2(-.72,.5),.2,.12),.28);}
+ if(S==2){d=ell(p-vec3(.08,-.12,0.),vec3(.58,.58,.44));d=sm(d,cap(p,vec2(-.1,.05),vec2(-.56,.52),.4,.14),.45);return sm(d,cap(p,vec2(.4,-.2),vec2(.7,-.3),.16,.13),.24);}
+ if(S==3){d=ell(p-vec3(.02,-.12,0.),vec3(.56,.58,.44));d=sm(d,cap(p,vec2(-.38,.05),vec2(-.7,.4),.17,.16),.24);return sm(d,cap(p,vec2(.4,-.16),vec2(.64,-.3),.16,.15),.22);}
+ if(S==4){d=ell(p-vec3(.02,-.12,0.),vec3(.52,.6,.42));d=sm(d,cap(p,vec2(-.36,.05),vec2(-.7,.42),.13,.13),.2);d=sm(d,ell(p-vec3(-.72,.45,0.),vec3(.2,.2,.18)),.12);d=sm(d,cap(p,vec2(.38,-.15),vec2(.64,-.3),.13,.13),.2);return sm(d,ell(p-vec3(.67,-.32,0.),vec3(.18,.18,.17)),.12);}
+ if(S==5){d=sm(ell(p-vec3(.02,-.26,0.),vec3(.6,.46,.44)),ell(p-vec3(.02,.14,0.),vec3(.44,.42,.4)),.35);d=sm(d,cap(p,vec2(-.36,.0),vec2(-.72,.42),.16,.14),.24);return sm(d,cap(p,vec2(.42,-.1),vec2(.72,.02),.15,.14),.24);}
+ if(S==6){d=ell(p-vec3(.1,-.16,0.),vec3(.58,.52,.44));d=sm(d,cap(p,vec2(-.22,.1),vec2(-.42,.56),.23,.18),.26);d=sm(d,ell(p-vec3(.12,.2,0.),vec3(.24,.23,.28)),.2);return sm(d,ell(p-vec3(.44,.08,0.),vec3(.22,.22,.26)),.2);}
+ if(S==7){d=ell(p-vec3(.12,-.16,0.),vec3(.56,.52,.44));d=sm(d,cap(p,vec2(-.18,.1),vec2(-.34,.58),.22,.18),.24);d=sm(d,ell(p-vec3(.2,.2,0.),vec3(.26,.22,.28)),.2);d=sm(d,ell(p-vec3(.5,.04,0.),vec3(.2,.22,.24)),.2);return sm(d,cap(p,vec2(-.3,-.2),vec2(-.66,-.04),.18,.16),.24);}
+ d=ell(p-vec3(.08,-.16,0.),vec3(.6,.54,.44));d=sm(d,cap(p,vec2(-.25,.1),vec2(-.5,.5),.24,.18),.3);return sm(d,ell(p-vec3(.28,.2,0.),vec3(.3,.24,.3)),.24);}
+float eye(vec2 u,vec2 c){vec2 e=vec2(.052,.082);return length((u-c)/max(e,vec2(.001)));}
+vec4 shot(vec2 u){vec2 o=u*Z;vec3 bg=mix(G,H,clamp(length(u-vec2(-.5,.7))*.55,0.,1.));
+ float t=1.5,d=1.;for(int i=0;i<70;i++){d=map(vec3(o,t));if(d<.001||t<-1.5)break;t-=d*.8;}
+ if(d>.01){float s=map(vec3(o+vec2(-.05,.16),-.0));bg*=1.-.22*smoothstep(.4,-.25,s)*B;return vec4(bg*B,B);}
+ vec3 p=vec3(o,t);vec2 e=vec2(.004,0);vec3 n=normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));
+ float l=dot(n,normalize(vec3(-.45,.75,.65)))*.5+.5,f=pow(1.-max(n.z,0.),2.2);
+ vec3 a=mix(D,A,smoothstep(.12,.88,l));a=mix(a,vec3(1.),.55*smoothstep(.86,1.02,l));a=mix(a,mix(D,vec3(1.),.45),f*.5);
+ vec2 c=S<3?vec2(.12,-.06):S==5?vec2(.02,.1):S<6?vec2(.0,.06):vec2(.12,-.12);float g=.16;float k=min(eye(o,c-vec2(g,0.)),eye(o,c+vec2(g,0.)));float px=.03;a=mix(vec3(.07,.07,.1),a,smoothstep(1.-px,1.+px,k));
+ return vec4(a,1.);}
+void main(){vec4 s=vec4(0);for(int i=0;i<3;i++)for(int j=0;j<3;j++)s+=shot((gl_FragCoord.xy+vec2(i,j)/3.-R*.5)/R.y*2.);gl_FragColor=s/9.;}`;
+const cv=document.createElement('canvas'),g=cv.getContext('webgl',{alpha:true,preserveDrawingBuffer:true}),p=g.createProgram();
+for(const [t,s] of [[g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}'],[g.FRAGMENT_SHADER,F]]){const h=g.createShader(t);g.shaderSource(h,s);g.compileShader(h);if(!g.getShaderParameter(h,g.COMPILE_STATUS))document.body.append(g.getShaderInfoLog(h));g.attachShader(p,h)}
+g.linkProgram(p);g.useProgram(p);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
+const U=n=>g.getUniformLocation(p,n),rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+function draw(S,c,B,Z,size,cls){cv.width=cv.height=size;g.viewport(0,0,size,size);g.uniform2f(U('R'),size,size);g.uniform1i(U('S'),S);g.uniform1f(U('B'),B);g.uniform1f(U('Z'),Z);'ADGH'.split('').forEach((k,i)=>g.uniform3fv(U(k),rgb(c[i])));g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.TRIANGLES,0,3);
+ const o=document.createElement('canvas');o.width=o.height=size;o.className=cls;o.getContext('2d').drawImage(cv,0,0);return o}
+[['물방울 A','더 통통하고 짧게',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['물방울 B','끝을 살짝 휘어서',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['물방울 C','반대쪽에 작은 팔',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['저요 A','둥근 몸, 짧은 팔',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['저요 B','팔 끝에 동그란 손',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['저요 C','조약돌 몸, 두 팔 벌림',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['주먹 A','울퉁불퉁함을 부드럽게',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['주먹 B','엄지 추가',['#d8ff5a','#79c414','#1d2126','#0b0c0f']],['주먹 C','접은 손을 하나로',['#d8ff5a','#79c414','#1d2126','#0b0c0f']]].forEach(([n,t,c],S)=>{
+ const s=document.createElement('section');s.append(draw(S,c,1,1.42,600,'icon'));s.insertAdjacentHTML('beforeend','<h2>'+n+'</h2><p>'+t+'</p><div class="row"><div class="map"></div></div>');
+ s.querySelector('.row').prepend(draw(S,c,1,1.3,168,'small'));s.querySelector('.map').append(draw(S,c,0,1.12,204,''));document.querySelector('main').append(s)});
+</script></html>

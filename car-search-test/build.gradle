@@ -1,0 +1,27 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:9.4.1'; classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.10'; classpath 'org.jetbrains.kotlin:kotlin-reflect:2.3.21'; classpath 'org.jetbrains.kotlin:kotlin-stdlib:2.3.21' }
+}
+apply plugin: 'com.android.application'
+repositories { google(); mavenCentral() }
+android {
+    namespace = 'dev.dashhands.search'
+    compileSdk = 37
+    defaultConfig {
+        minSdk = 33
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1'
+    }
+}
+dependencies {
+    implementation 'androidx.activity:activity:1.13.0'
+    implementation 'androidx.core:core:1.18.0'
+    implementation 'androidx.collection:collection:1.4.2'
+    implementation 'androidx.car.app:app:1.7.0'
+    implementation 'androidx.car.app:app-projected:1.7.0'
+}
+
+
+
+dependencies { implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2' }

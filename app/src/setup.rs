@@ -67,7 +67,7 @@ pub fn save(env: &mut JNIEnv, context: &JObject, arg: &str) -> Result<bool> {
     account::store(env, context, "sign-in", &login)
 }
 
-fn recall(env: &mut JNIEnv, context: &JObject) -> Result<()> {
+pub(crate) fn recall(env: &mut JNIEnv, context: &JObject) -> Result<()> {
     if LINK.lock().unwrap().is_some() { return Ok(()) }
     if let Some(data) = account::fetch(env, context, "link")? && let Some((port, secret)) = data.split_at_checked(2) && let Ok(secret) = secret.try_into() {
         *LINK.lock().unwrap() = Some((u16::from_le_bytes([port[0], port[1]]), secret));

@@ -1,5 +1,7 @@
 //! Draws Hands, the character that is also the cursor. A soft 3D body made of a few merged round shapes.
 
+pub mod greeting;
+
 /// Width and height of every picture.
 pub const SIZE: usize = 160;
 /// The part of the world a picture shows, in body units.

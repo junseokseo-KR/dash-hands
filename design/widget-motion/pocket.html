@@ -1,0 +1,129 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hands · 포켓</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 30% 40%,#282333,#101016 66%);font:15px "Segoe UI","Malgun Gothic",sans-serif;color:#f8f6ff;letter-spacing:-.03em;min-height:100svh;display:grid;place-items:center}main{display:flex;align-items:center;gap:min(7vw,82px);padding:32px 20px}
+.phone{position:relative;isolation:isolate;width:min(440px,46vw,68vh);aspect-ratio:360/502;container-type:inline-size;border-radius:10%;box-shadow:0 0 0 6px #2d2d38,0 0 0 8px #484555,0 30px 75px #0007;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+button,input{font:inherit;letter-spacing:inherit}button{cursor:pointer;color:inherit;background:none;border:0}button:focus-visible{outline:2px solid #d7bdff}
+#dock{position:absolute;left:29.7%;width:40.6%;top:51%;height:21%;border-radius:22%}
+#bubble{position:absolute;left:12%;width:76%;height:12%;top:37%;border-radius:12cqw;background:#191627f7;box-shadow:0 9px 20px #16122340,inset 0 0 0 1px #ffffff22;display:flex;align-items:center;justify-content:space-between;gap:1.4cqw;padding:0 2.6cqw}
+#bubble button{display:grid;place-items:center;border-radius:50%;width:11.2cqw;flex:none;aspect-ratio:1;color:#e0d9f0;background:#ffffff10}
+#bubble button:last-child{background:#d9c7ff;color:#23193b}
+svg{width:5.7cqw;height:5.7cqw;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#signal{display:flex;gap:.87cqw;align-items:center;justify-content:center;flex:1;overflow:hidden}
+#signal i{width:.88cqw;background:#d3b8ff;border-radius:3px;height:1.4cqw;flex:none}
+#draft{flex:1;width:0;min-width:0;border:0;outline:0;background:none;font-size:4.3cqw;color:white;padding:0 1cqw;caret-color:#d3b8ff}
+#draft::placeholder{color:#b3abc8}#bubble [hidden],#bubble[hidden]{display:none}
+aside{width:min(360px,40vw)}small{color:#bca3f5;font:650 12px "Segoe UI";letter-spacing:.17em}
+h1{font-size:clamp(28px,3.2vw,44px);line-height:1.28;letter-spacing:-.065em;margin:14px 0 20px}
+p{color:#b6b3c4;line-height:1.8;margin:0 0 20px;word-break:keep-all}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.row button{padding:11px 16px;border-radius:30px;font-weight:600;background:#272532;border:1px solid #ffffff15}
+.row button:hover{border-color:#c9b2ff}button.primary{background:#dac8ff;color:#201836}
+#note{border-top:1px solid #ffffff22;padding-top:16px;font-size:13px;margin-top:23px;color:#aaa5bd}
+@media(max-width:710px){main{flex-direction:column;padding:25px 15px;gap:34px}.phone{width:min(84vw,370px)}aside{width:min(88vw,370px)}h1{margin:7px 0 12px;font-size:26px}}
+</style></head><body><main>
+<div class="phone">
+<canvas width="900" height="1255"></canvas>
+<button id="dock" aria-label="핸즈 부르기"></button>
+<div id="bubble" hidden><button id="left" aria-label="닫기"></button><div id="signal"></div><input id="draft" hidden type="text" autocomplete="off" placeholder="명령 입력" aria-label="명령 입력"><button id="right" aria-label="키보드 열기"></button></div>
+</div>
+<aside><small>HANDS &nbsp; / &nbsp; POCKET &nbsp; 2 × 1</small><h1>톡 누르면 바로 듣고,<br>원할 때 글로.</h1>
+<p>핸즈를 누르면 위젯에서 뛰어올라요. 파형 옆 키보드를 누르면 글로, 왼쪽 마이크를 누르면 다시 음성으로 바뀌어요.</p>
+<div class="row"><button class="primary" id="call">핸즈 부르기</button><button id="bye">퇴장 보기</button></div>
+<div class="row"><button id="live">내 목소리로 파형 보기</button></div>
+<p id="note" role="status">시안은 예시 파형으로 시작해요. 마이크를 허용하면 소리 크기만 이 기기에서 표시해요. 입력한 명령은 실행되거나 전송되지 않아요.</p></aside>
+</main>
+<script>
+const $=q=>document.querySelector(q),sheet=new Image(),PI=Math.PI,sin=Math.sin,cos=Math.cos,clamp=x=>Math.max(0,Math.min(x,1)),smooth=x=>{x=clamp(x);return x*x*(3-2*x)},lerp=(x,y,t)=>x+(y-x)*t
+function base(c){
+ const grad=c.createLinearGradient(0,0,294,472);['#151d37','#34456a','#8b86b9','#a895bf'].forEach((s,i)=>grad.addColorStop(i/3,s));c.fillStyle=grad;c.fillRect(0,0,360,472)
+ function layer(path,top,bot,y,h){let g=c.createLinearGradient(0,y,120,h);g.addColorStop(0,top);g.addColorStop(1,bot);c.fillStyle=g;c.fill(new Path2D(path))}
+ let glow=c.createRadialGradient(325,182,2,325,182,258);glow.addColorStop(0,'#ffd8cb88');glow.addColorStop(1,'#ffc09800');c.fillStyle=glow;c.fillRect(0,0,360,472)
+ layer('M-10 122 C128 239 215 45 370 104 V500 H-10Z','#b3b6e3','#5f6197',90,320)
+ layer('M-10 139 C139 275 221 72 370 113 V500 H-10Z','#767daf','#383d69',135,390)
+ layer('M-10 245 C142 110 290 297 370 175 V500 H-10Z','#eac9de','#70619b',195,390)
+ layer('M-10 274 C145 118 268 355 370 184 V500 H-10Z','#a28cbd','#34325d',190,352)
+ layer('M-10 353 C133 203 249 409 370 273 V500 H-10Z','#4f5389','#191e3d',288,477)
+ layer('M-10 384 C150 271 211 492 370 305 V500 H-10Z','#383b67','#14192d',349,477)
+ let seed=719;for(let i=0;i<18000;i++){seed=seed*16807%2147483647;let x=seed%360;seed=seed*16807%2147483647;let y=seed%472;c.fillStyle=i%2?'#ffffff08':'#00000009';c.fillRect(x,y,1,1)}
+ text(c,'10:08',180,69,50,'#fff',300,'center')
+
+ for(let j=0;j<4;j++){let x=54+j*84;box(c,x-22,388,44,44,15,['#63ba89','#638eed','#8b7ac6','#e2e5ec'][j]);icon(c,['phone','chat','compass','camera'][j],x,410,21,j==3?'#303445':'#fff')}
+ box(c,135,458,90,4,2,'#ffffffad')
+}
+function box(c,x,y,w,h,r,col,border){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=col;c.fill();if(border){c.lineWidth=1;c.strokeStyle=border;c.stroke()}}
+function text(c,s,x,y,size,col,weight=500,align='left'){c.fillStyle=col;c.font=weight+' '+size+'px "Segoe UI","Malgun Gothic",sans-serif';c.textAlign=align;c.fillText(s,x,y)}
+const paths={phone:'M5 2L9 7L7 10Q9 15 14 17L17 15L22 19Q21 23 17 22Q5 20 2 7Q1 3 5 2Z',chat:'M4 4H20Q22 4 22 7V15Q22 18 19 18H10L5 22V18Q2 18 2 15V7Q2 4 4 4Z M7 9H17 M7 13H14',compass:'M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2 M16 8L13 13L8 16L11 11Z',camera:'M3 6H7L9 3H15L17 6H21Q23 6 23 9V18Q23 20 20 20H4Q1 20 1 18V9Q1 6 3 6 M12 9A4 4 0 1 0 12 17A4 4 0 1 0 12 9',mic:'M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12Z M5 11A7 7 0 0 0 19 11 M12 18V22 M9 22H15',keys:'M3 5H21Q23 5 23 7V17Q23 19 21 19H3Q1 19 1 17V7Q1 5 3 5 M6 9H6.1 M10 9H10.1 M14 9H14.1 M18 9H18.1 M6 12H6.1 M10 12H10.1 M14 12H14.1 M18 12H18.1 M8 15H16',audio:'M2 10V14 M7 6V18 M12 3V21 M17 7V17 M22 10V14'}
+function icon(c,id,x,y,size,col){c.save();c.translate(x-size/2,y-size/2);c.scale(size/24,size/24);c.lineWidth=2;c.strokeStyle=col;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(paths[id]));c.restore()}
+const highRes = new Map()
+for(let n=15;n<=37;n++){
+ const img=new Image()
+ img.src='../../app/res/drawable-xxxhdpi/pet_'+n+'.png'
+ highRes.set(n,img)
+}
+function avatar(c,n,x,y,w,h=w,rot=0){c.save();c.translate(x,y);c.rotate(rot);c.shadowColor='#14103135';c.shadowBlur=9;c.shadowOffsetY=5;const frame=highRes.get(n);if(frame?.naturalWidth)c.drawImage(frame,-w/2,-h/2,w,h);else c.drawImage(sheet,n%11*160,Math.floor(n/11)*160,160,160,-w/2,-h/2,w,h);c.restore()}
+
+const canvas=$('canvas'),bg=canvas.cloneNode(),c=canvas.getContext('2d'),b=bg.getContext('2d')
+c.scale(2.5,2.5);b.scale(2.5,2.5);b.scale(1,502/472);base(b)
+const bubble=$('#bubble'),draft=$('#draft'),left=$('#left'),right=$('#right'),signal=$('#signal'),dock=$('#dock')
+paths.close='M6 6L18 18 M6 18L18 6';paths.send='M12 20V4 M5 11L12 4L19 11'
+let bars=Array.from({length:23},(_,i)=>{let el=document.createElement('i');signal.append(el);el.style.opacity=.6+.4*sin(i*PI/22);return el})
+let state='idle',started=0,typing=false,stream,ctx,analyser,data,level=0,epoch=0,auto=true
+const glyph=(el,id,label)=>{el.innerHTML='<svg viewBox="0 0 24 24"><path d="'+paths[id]+'"/></svg>';el.setAttribute('aria-label',label)}
+function halt(){epoch++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close();ctx=null;analyser=null;level=0;$('#live').textContent='내 목소리로 파형 보기'}
+function mode(type){typing=type;signal.hidden=type;draft.hidden=!type;glyph(left,type?'mic':'close',type?'음성으로':'닫기');glyph(right,type?'send':'keys',type?'입력 완료':'키보드 열기');if(type){halt();draft.focus()}else draft.blur()}
+function change(next){state=next;started=performance.now();if(next!='listen'){halt();draft.blur()}if(next=='listen')mode(false);if(next=='idle')draft.value='';dock.disabled=next!='idle';bubble.hidden=next=='idle';$('#call').textContent=next=='idle'?'핸즈 부르기':'다시 부르기'}
+function call(){auto=false;change('listen')}
+function bye(){auto=false;change('bye')}
+left.onclick=()=>{auto=false;typing?mode(false):bye()}
+right.onclick=()=>{auto=false;if(!typing)mode(true);else if(draft.value.trim())bye();else draft.focus()}
+draft.onkeydown=e=>{if(e.key=='Enter'&&!e.isComposing&&draft.value.trim())bye()}
+document.onkeydown=e=>{if(e.key=='Escape'&&state!='idle')bye()}
+dock.onclick=call;$('#call').onclick=call;$('#bye').onclick=bye
+$('#live').onclick=async()=>{
+ if(stream){halt();$('#note').textContent='마이크를 껐어요. 지금은 예시 파형이에요.';return}
+ if(state!='listen')call();auto=false;mode(false);let key=++epoch
+ try{
+ let audio=await navigator.mediaDevices.getUserMedia({audio:true})
+ if(key!=epoch){audio.getTracks().forEach(t=>t.stop());return}
+ stream=audio;ctx=new AudioContext();await ctx.resume();if(key!=epoch)return
+ analyser=ctx.createAnalyser();analyser.fftSize=1024;data=new Float32Array(1024);ctx.createMediaStreamSource(stream).connect(analyser)
+ $('#live').textContent='마이크 끄기';$('#note').textContent='실제 마이크 크기를 표시 중이에요. 키보드를 열거나 퇴장하면 마이크가 꺼져요. 녹음하거나 전송하지 않아요.'
+ }catch{halt();$('#note').textContent='마이크를 열지 못해 예시 파형으로 보여줘요.'}
+}
+document.onvisibilitychange=()=>{if(document.hidden&&stream){halt();$('#note').textContent='마이크를 껐어요.'}}
+window.onpagehide=halt
+function draw(now){
+ let t=now-started
+ if(auto&&state=='idle'&&t>1350){change('listen');t=0}
+ if(auto&&state=='listen'&&t>3250){change('bye');t=0}
+ if(state=='bye'&&t>=2640){change('idle');t=0}
+ let ease=(a,b)=>smooth((t-a)/(b-a)),rest=state=='idle',out=state=='bye',up=rest?0:out?1-ease(1550,2220):ease(95,570)
+ c.drawImage(bg,0,0,360,502)
+ c.save();c.globalAlpha=1-up;text(c,'12월 23일 수요일',180,105,13,'#f2f1ff',500,'center');c.restore()
+ let squash=rest?0:out?ease(2110,2220)-ease(2220,2370):ease(0,95)-ease(95,205)
+ c.save();c.translate(180,320);c.scale(1+.03*squash,1-.06*squash);c.translate(-180,-320)
+ c.shadowColor='#19132a66';c.shadowBlur=26;c.shadowOffsetY=8;box(c,107,278,146,87,31,'#e5d9ff39','#ffffff7a');c.shadowColor='transparent';box(c,114,285,132,73,25,'#27233af5')
+ text(c,'Hands',180,346,15,'#fcf7ff',600,'center');c.restore()
+ c.fillStyle='rgba(7,8,24,'+up*.57+')';c.fillRect(0,0,360,502)
+ let fade=rest?0:out?1-ease(1350,1610):ease(310,590)
+ bubble.style.opacity=fade;bubble.style.transform='translateY('+((1-fade)*15)+'px)';bubble.style.pointerEvents=fade>.75?'auto':'none'
+ let n=26,y=lerp(293,137,up),x=180,scale=lerp(130,181,up),rot=0
+ if(state=='listen'){
+ let f=clamp((t-95)/475)
+ y-=sin(PI*f)*31;rot=-.13*sin(f*PI);n=t<95?26:t<570?15+Math.floor(f*7):22+Math.floor((t-570)/98)%16
+ if(analyser){analyser.getFloatTimeDomainData(data);let rms=Math.sqrt(data.reduce((v,x)=>v+x*x,0)/data.length);level=lerp(level,clamp((rms-.003)*13),.35)}
+ else level=.16+.76*Math.pow(.5+.5*sin(t*.005),1.5)
+ bars.forEach((el,i)=>{el.style.height=(1.15+level*(.55+.45*sin(t*.014+i*1.25))*(3+6*sin(i*PI/22)))+'cqw'})
+ }else if(out){
+ if(t<960)n=82+Math.floor(t/40)
+ else if(t<1550)n=57+Math.floor((t-960)/60)
+ else {let k=clamp((t-1550)/670);y-=sin(k*PI)*20+11*(ease(2210,2340)-ease(2340,2530));rot=.12*sin(k*PI);n=t<2090?66:26}
+ }
+ avatar(c,n,x,y,scale*(1+.10*squash),scale*(1-.16*squash),rot)
+ if(!frozen)requestAnimationFrame(draw)
+}
+let frozen=false;sheet.onload=async()=>{await Promise.allSettled([...highRes.values()].map(img=>img.decode()));let fixed=new URLSearchParams(location.search).get('at');if(fixed){frozen=true;auto=false;let [s,n]=fixed.split('-');change(s);draw(started+Number(n));if(s=='listen'&&location.search.includes('keys'))mode(true)}else{change('idle');requestAnimationFrame(draw)}}
+sheet.src='frames.png'
+</script></body></html>
